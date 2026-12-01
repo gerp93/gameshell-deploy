@@ -274,7 +274,7 @@ func TestServerScopeServesConnectingPage(t *testing.T) {
 	r := newRig(twoServers())
 	for _, p := range []string{"/", "/index.html"} {
 		w := r.do("GET", p, "")
-		if !strings.Contains(w.Body.String(), "Connecting to ") || !strings.Contains(w.Body.String(), `"name":"Home"`) {
+		if !strings.Contains(w.Body.String(), "Connecting to the deploy server ") || !strings.Contains(w.Body.String(), `"name":"Home"`) {
 			t.Errorf("%s: want the connecting page for Home, got %q", p, w.Body.String())
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {

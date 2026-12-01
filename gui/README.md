@@ -156,85 +156,97 @@ and the tag and header turn red with "over your Nh limit" once it has been up
 longer. It is a reminder only — the GUI never tears anything down, and it can
 only nudge you while it is open.
 
-## Running on its own, or showing a server's web UI
+## Running on its own, or showing a deploy server's web UI
 
 The desktop app works completely on its own, and that is how it starts: it runs
-the deploy scripts on this computer and deploys to DigitalOcean, or to any server
+the deploy scripts on this computer and deploys to DigitalOcean, or to any host
 you configure (see the home-server target in [../README.md](../README.md)). No
-server, no Tailscale and no web service are involved, and **nothing is
-contacted or stored for a server until you ask for it**. A fresh install, and
-every install from before this option existed, stays on "this computer".
+deploy server, no Tailscale and no web service are involved, and **nothing is
+contacted or stored for a deploy server until you ask for it**. A fresh install,
+and every install from before this option existed, stays on "this computer".
 
-Optionally the same window can instead show the web UI of a gameshell-deploy
-server (see "Web mode" below), for example one on a home server reached over
-Tailscale. You can save any number of servers and switch between them and this
+Optionally the same window can instead show the web UI of a **deploy server**,
+for example one on a home server reached over Tailscale (see "Web mode" below).
+You can save any number of deploy servers and switch between them and this
 computer, a bit like choosing a scope. This is the way File Shuttle's desktop app
-can show its hub's page:
+can show its hub's page.
 
-- **The scope switcher.** The header always shows where the app is running, as
-  a segmented switch: **[ This computer | Server A | Server B ]**, the current one
-  highlighted. Click a segment to switch; the choice is remembered, so the next
-  launch opens the same way. With no server saved there is just **This computer**
-  and an **Add server…** segment. With many servers (more than three) or a narrow
-  window the same choices are a drop-down, ending in **Add server…** and
-  **Manage servers…**. A gear button next to the switch opens the same list.
-- **Adding a server.** **Add server…** asks for a name and the web UI's address
-  and connects at once. The name is optional: it defaults to the address's host
-  name. The first time, the dialog is pre-filled with the maintainer's example
-  (name `Holocron`, address `https://holocron.taila417da.ts.net:8101`), which only
-  works on his tailnet: **Clear** empties both fields, and **Add and connect**
-  stays off until there is an address. Names are unique (ignoring case) and can't
-  be "This computer"; an address can only be saved once.
-- **Managing servers.** **Manage servers…** (gear, drop-down, or **Connection →
-  Manage servers…** in the menu bar) lists the saved servers with **Edit…** (name
-  and address) and **Remove** (asks twice). Removing the server the window was
-  set to brings it back to this computer.
+**A deploy server is not a deploy target.** A *deploy server* is a machine that
+runs gameshell-deploy's web UI and the deploy scripts for you: where the
+pipeline runs. A *deploy target* (`TARGET` in a game's `deploy.conf`:
+DigitalOcean, or the "home server" target, `targets/holocron.sh`) is where the
+game gets installed. They are independent: a game can be deployed from one deploy
+server (or from this computer) to DigitalOcean or to some other host.
+
+- **The scope switcher.** The header always shows where the pipeline is running,
+  as a segmented switch: **[ This computer | Deploy server A | Deploy server B ]**,
+  the current one highlighted. Click a segment to switch; the choice is
+  remembered, so the next launch opens the same way. With no deploy server saved
+  there is just **This computer** and an **Add deploy server…** segment. With
+  many deploy servers (more than three) or a narrow window the same choices are a
+  drop-down, ending in **Add deploy server…** and **Manage deploy servers…**. A
+  gear button next to the switch opens the same list.
+- **Adding a deploy server.** **Add deploy server…** asks for a name and the web
+  UI's address and connects at once. The name is optional: it defaults to the
+  address's host name. The first time, the dialog is pre-filled with the
+  maintainer's example (name `Holocron`, address
+  `https://holocron.taila417da.ts.net:8101`), which only works on his tailnet:
+  **Clear** empties both fields, and **Add and connect** stays off until there is
+  an address. Names are unique (ignoring case) and can't be "This computer"; an
+  address can only be saved once.
+- **Managing deploy servers.** **Manage deploy servers…** (gear, drop-down, or
+  **Deploy server → Manage deploy servers…** in the menu bar) lists the saved
+  deploy servers with **Edit deploy server…** (name and address) and **Remove
+  deploy server** (asks twice). Removing the one the window was set to brings it
+  back to this computer.
 - **What is stored.** Only what you add: `settings.json` gets a `servers` list
   (each with a stable `id`, a `name` and a `url`) and `activeScope` (`local`, or a
-  server's id), never anything secret. A fresh install has neither and stays on
-  "this computer"; nothing is stored or contacted until you add a server, and no
-  server is contacted until you pick it. An existing file from v0.1.37 (which had
-  one server, `connection` and `holocronURL`) is converted on the first change:
-  that address becomes a saved server named after its host, selected if the
-  window was connected to it.
-- **Moving around.** While a server is shown the window is the server's own
-  page, so two things lead back. The menu bar has **Connection** with **This
-  computer** and every saved server (the current one checked), **Manage
-  servers…** and **Reload / reconnect** (Ctrl+R). And a small floating switch is
-  added to the server's page, top right: one pill with the server's name that
-  opens the same list (**This computer**, the servers, **Manage servers…**) and
-  can be minimised to a tiny tab (remembered per server). It works without any
-  bridge to this app: choosing an entry navigates the window to the app's own
-  `/__holocron/switch` address, which changes the scope and shows the start page.
-- **What the window does.** It checks that the chosen server answers (a plain
-  GET, no cookies or credentials), then navigates the window to its page. The page
-  is the server's own and gets none of this app's Go methods (Wails drops bridge
-  messages from any origin but the app's own, and the page does not even get
-  `window.go`). The server decides who may use it, from the Tailscale identity.
-  Same-origin links stay in the window; any other http(s) link or `window.open`
-  goes to the default browser.
-- **When the server cannot be reached** the window shows a local page, "Can't
-  reach <the server's name>", that tries again every 15 seconds, has **Try again
-  now**, buttons to switch to **This computer** or any other saved server, and a
-  field to correct the address. It never shows a copy of the server's screens. If
-  the server goes away after the page loaded and a later page load fails, the
-  window goes back to that page instead of staying on the browser's error page.
+  deploy server's id), never anything secret. A fresh install has neither and
+  stays on "this computer"; nothing is stored or contacted until you add a deploy
+  server, and none is contacted until you pick it. An existing file from v0.1.37
+  (which had one, as `connection` and `holocronURL`) is converted on the first
+  change: that address becomes a saved deploy server named after its host,
+  selected if the window was connected to it.
+- **Moving around.** While a deploy server is shown the window is its own page,
+  so two things lead back. The menu bar has **Deploy server** with **This
+  computer** and every saved deploy server (the current one checked), **Manage
+  deploy servers…** and **Reload / reconnect** (Ctrl+R). And a small floating
+  switch is added to the deploy server's page, top right: one pill with its name
+  that opens the same list and can be minimised to a tiny tab (remembered per
+  server). It works without any bridge to this app: choosing an entry navigates
+  the window to the app's own `/__holocron/switch` address, which changes the
+  scope and shows the start page.
+- **What the window does.** It checks that the chosen deploy server answers (a
+  plain GET, no cookies or credentials), then navigates the window to its page.
+  The page is the deploy server's own and gets none of this app's Go methods
+  (Wails drops bridge messages from any origin but the app's own, and the page
+  does not even get `window.go`). The deploy server decides who may use it, from
+  the Tailscale identity. Same-origin links stay in the window; any other http(s)
+  link or `window.open` goes to the default browser.
+- **When the deploy server cannot be reached** the window shows a local page,
+  "Can't reach the deploy server <its name>", that tries again every 15 seconds,
+  has **Try again now**, buttons to switch to **This computer** or any other saved
+  deploy server, and a field to correct the address. It never shows a copy of the
+  deploy server's screens. If it goes away after the page loaded and a later page
+  load fails, the window goes back to that page instead of staying on the
+  browser's error page.
 
-How it works: `connection/` (no Wails, tested in CI) holds the server list and its
-rules (`servers.go`), the active scope and its settings, the address rules, the
-reachability check, the connecting page, the injected link guard and switcher
-(`page.go`) and the endpoints under `/__holocron/` (`shell.go`); `main.go` puts
-its middleware in front of the bundled UI (so while a server is the scope `/` is
-the connecting page, not the UI), and `connection.go` has the menu, the bound
-`GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/`RemoveServer` and the
-post-load check. The header switcher is `frontend/src/connectionSwitcher.ts`.
-Navigating the webview to the server's origin, rather than driving the bundled
-UI's HTTP mode (`frontend/src/api.ts`) against it, is deliberate: a bundled page
-calling another origin would need CORS and credentials on the server, and the
-server's own page is what is tested and released with it. Wails 2 has no
-navigation or new-window hook, so the link rule is a small script injected into
-the server's page that asks the shell to open outside links (only while the
-window is on the server's page, only http(s)).
+How it works: `connection/` (no Wails, tested in CI) holds the deploy server list
+and its rules (`servers.go`), the active scope and its settings, the address
+rules, the reachability check, the connecting page, the injected link guard and
+switcher (`page.go`) and the endpoints under `/__holocron/` (`shell.go`);
+`main.go` puts its middleware in front of the bundled UI (so while a deploy
+server is the scope `/` is the connecting page, not the UI), and `connection.go`
+has the menu, the bound `GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/
+`RemoveServer` and the post-load check. The header switcher is
+`frontend/src/connectionSwitcher.ts`. Navigating the webview to the deploy
+server's origin, rather than driving the bundled UI's HTTP mode
+(`frontend/src/api.ts`) against it, is deliberate: a bundled page calling another
+origin would need CORS and credentials on the server, and the server's own page
+is what is tested and released with it. Wails 2 has no navigation or new-window
+hook, so the link rule is a small script injected into the deploy server's page
+that asks the shell to open outside links (only while the window is on that page,
+only http(s)).
 ## Web mode (headless, for a server)
 
 The same app also runs with no display, as a small web server you open in a
@@ -390,10 +402,10 @@ build time, `CheckForUpdate` will always report "up to date."
   (pinned ops dir, checked game names, secrets from the environment only).
 - `web/` + `cmd/web/` — the headless web server (see "Web mode" above);
   `frontend/embed.go` embeds the built frontend into it.
-- `connection/` — "this computer" or "show a server's web UI": the mode and
+- `connection/` — "this computer" or "show a deploy server's web UI": the mode and
   address in `settings.json`, the reachability check, the connecting /
   unreachable page and the shell's `/__holocron/` endpoints (wired to Wails in
-  `connection.go`; see "Running on its own, or showing a server's web UI" above).
+  `connection.go`; see "Running on its own, or showing a deploy server's web UI" above).
 - `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).

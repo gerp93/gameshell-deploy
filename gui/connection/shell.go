@@ -128,7 +128,7 @@ func (s *Shell) Select(scope string) (Info, error) {
 		}
 		if scope != ScopeLocal {
 			if _, ok := activeServer(*servers, scope); !ok {
-				return &AddressError{"that server is not saved (any more)"}
+				return &AddressError{"that deploy server is not saved (any more)"}
 			}
 		}
 		st.ActiveScope = scope
@@ -165,7 +165,7 @@ func (s *Shell) UpdateServer(id, name, rawURL string) (Info, error) {
 			(*servers)[i] = sv
 			return nil
 		}
-		return &AddressError{"that server is not saved (any more)"}
+		return &AddressError{"that deploy server is not saved (any more)"}
 	})
 }
 
@@ -180,7 +180,7 @@ func (s *Shell) RemoveServer(id string) (Info, error) {
 			}
 		}
 		if len(kept) == len(*servers) {
-			return &AddressError{"that server is not saved (any more)"}
+			return &AddressError{"that deploy server is not saved (any more)"}
 		}
 		*servers = kept
 		if st.ActiveScope == id {
@@ -304,7 +304,7 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 		}
 		sv, ok := s.Info().Active()
 		if !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not connected to a server"})
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not connected to a deploy server"})
 			return
 		}
 		if err := s.cfg.Probe(r.Context(), sv.URL); err != nil {
@@ -346,7 +346,7 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 		}
 		sv, ok := s.Info().Active()
 		if !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "not connected to a server"})
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "not connected to a deploy server"})
 			return
 		}
 		info, err := s.UpdateServer(sv.ID, sv.Name, body.URL)

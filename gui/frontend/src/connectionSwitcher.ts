@@ -51,8 +51,8 @@ export function createConnectionSwitcher(): HTMLElement {
   select.setAttribute("aria-label", "Where gameshell-deploy runs");
   const gear = el("button", "secondary scope-gear", "⚙");
   gear.type = "button";
-  gear.title = "Manage servers…";
-  gear.setAttribute("aria-label", "Manage servers");
+  gear.title = "Manage deploy servers…";
+  gear.setAttribute("aria-label", "Manage deploy servers");
 
   const manageDialog = el("dialog", "connection-dialog");
   const editDialog = el("dialog", "connection-dialog");
@@ -85,7 +85,7 @@ export function createConnectionSwitcher(): HTMLElement {
     };
     segment("This computer", info.scope === "local", () => switchTo("local"));
     for (const sv of info.servers) segment(sv.name, info.scope === sv.id, () => switchTo(sv.id));
-    if (info.servers.length === 0) segment("Add server…", false, () => openEdit(null), " add");
+    if (info.servers.length === 0) segment("Add deploy server…", false, () => openEdit(null), " add");
 
     select.replaceChildren();
     const option = (value: string, label: string): void => {
@@ -95,8 +95,8 @@ export function createConnectionSwitcher(): HTMLElement {
     };
     option("local", "This computer");
     for (const sv of info.servers) option(sv.id, sv.name);
-    option(ADD_VALUE, "Add server…");
-    if (info.servers.length > 0) option(MANAGE_VALUE, "Manage servers…");
+    option(ADD_VALUE, "Add deploy server…");
+    if (info.servers.length > 0) option(MANAGE_VALUE, "Manage deploy servers…");
     select.value = info.scope;
 
     gear.hidden = info.servers.length === 0;
@@ -118,27 +118,27 @@ export function createConnectionSwitcher(): HTMLElement {
     manageDialog.replaceChildren();
     const form = el("form");
     form.method = "dialog";
-    form.appendChild(el("h2", undefined, "Servers"));
+    form.appendChild(el("h2", undefined, "Deploy servers"));
     form.appendChild(
       el(
         "p",
         undefined,
-        "gameshell-deploy works on its own, on this computer. If you run the gameshell-deploy web UI on a server of yours " +
-          "(for example a home server reached over Tailscale), save it here and switch to it from the header. " +
-          "Nothing is contacted until you pick a server.",
+        "gameshell-deploy works on its own, on this computer. A deploy server is a machine that runs gameshell-deploy's web UI " +
+          "and the deploy scripts for you (for example a home server reached over Tailscale). It is not necessarily where your " +
+          "games run. Save one here and switch to it from the header. Nothing is contacted until you pick a deploy server.",
       ),
     );
 
     const list = el("ul", "server-list");
-    if (info.servers.length === 0) list.appendChild(el("li", "dim", "No servers saved."));
+    if (info.servers.length === 0) list.appendChild(el("li", "dim", "No deploy servers saved."));
     for (const sv of info.servers) {
       const li = el("li");
       const text = el("span", "server-text");
       text.append(el("strong", undefined, sv.name), el("span", "server-url", sv.url));
-      const edit = el("button", "secondary", "Edit…");
+      const edit = el("button", "secondary", "Edit deploy server…");
       edit.type = "button";
       edit.onclick = () => openEdit(sv);
-      const remove = el("button", "secondary", "Remove");
+      const remove = el("button", "secondary", "Remove deploy server");
       remove.type = "button";
       let armed: number | undefined;
       remove.onclick = () => {
@@ -147,7 +147,7 @@ export function createConnectionSwitcher(): HTMLElement {
           remove.textContent = "Really remove?";
           armed = window.setTimeout(() => {
             armed = undefined;
-            remove.textContent = "Remove";
+            remove.textContent = "Remove deploy server";
           }, 4000);
           return;
         }
@@ -165,7 +165,7 @@ export function createConnectionSwitcher(): HTMLElement {
     form.appendChild(list);
 
     const actions = el("div", "connection-actions");
-    const add = el("button", "secondary", "Add server…");
+    const add = el("button", "secondary", "Add deploy server…");
     add.type = "button";
     add.onclick = () => openEdit(null);
     const close = el("button", undefined, "Close");
@@ -187,14 +187,15 @@ export function createConnectionSwitcher(): HTMLElement {
     editDialog.replaceChildren();
     const form = el("form");
     form.method = "dialog";
-    form.appendChild(el("h2", undefined, existing ? "Edit server" : "Add a server"));
+    form.appendChild(el("h2", undefined, existing ? "Edit deploy server" : "Add a deploy server (optional)"));
     if (!existing) {
       form.appendChild(
         el(
           "p",
           undefined,
-          "Give the address of the server's gameshell-deploy web UI. Only the page itself is loaded: nothing is stored or " +
-            "sent to it, and the server checks who you are on its own. Nothing is saved until you add it.",
+          "A deploy server is a machine that runs gameshell-deploy's web UI and the deploy scripts for you (for example a home " +
+            "server reached over Tailscale). It is not necessarily where your games run. Only the page itself is loaded here; " +
+            "nothing is stored or sent, and the deploy server checks who you are on its own. Nothing is saved until you add it.",
         ),
       );
     }

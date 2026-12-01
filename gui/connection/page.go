@@ -82,8 +82,8 @@ input{font:inherit;padding:7px 9px;border-radius:6px;border:1px solid #6b7488;ba
 <p id="count" class="dim"></p>
 <p class="dim" id="switchlabel">Show instead:</p>
 <p id="scopes"></p>
-<details><summary>Change this server's address</summary>
-<input id="addr" type="text" spellcheck="false" aria-label="Server address">
+<details><summary>Change this deploy server's address</summary>
+<input id="addr" type="text" spellcheck="false" aria-label="Deploy server address">
 <button id="save">Save and connect</button>
 <p id="err"></p></details>
 </main>
@@ -95,12 +95,12 @@ function post(path,body){return fetch("__holocron/"+path,{method:"POST",headers:
 function connecting(){
   var t=$("title");t.textContent="";
   var s=document.createElement("span");s.className="spin";t.appendChild(s);
-  t.appendChild(document.createTextNode("Connecting to "+D.name+"…"));
+  t.appendChild(document.createTextNode("Connecting to the deploy server "+D.name+"…"));
 }
 function failed(why){
-  $("title").textContent="Can't reach "+D.name;
+  $("title").textContent="Can't reach the deploy server "+D.name;
   $("reason").textContent=why||"It did not answer.";
-  $("hint").textContent="Check that the server is on and that this computer can reach it (for example, that Tailscale or your VPN is connected). This page tries again by itself every "+D.secs+" seconds.";
+  $("hint").textContent="Check that the deploy server is on and that this computer can reach it (for example, that Tailscale or your VPN is connected). This page tries again by itself every "+D.secs+" seconds.";
   $("hint").hidden=false;$("retry").hidden=false;
   left=D.secs;tick();
 }
@@ -223,14 +223,14 @@ function build(){
   function sep(){var d=document.createElement("div");d.className="sep";panel.appendChild(d)}
   scopes.forEach(function(s){item((s.active?String.fromCharCode(10003)+" ":"")+s.name,function(){if(!s.active)go(s.id)},s.active)});
   sep();
-  item("Manage servers"+String.fromCharCode(8230),function(){go("local",true)});
+  item("Manage deploy servers"+String.fromCharCode(8230),function(){go("local",true)});
   item("Minimize",function(){set(true)}).classList.add("dim");
   function set(m){
     min=m;try{localStorage.setItem("gsd-switch-min",m?"1":"0")}catch(e){}
     panel.hidden=true;
     pill.className=m?"pill tab":"pill";
     pill.textContent=m?String.fromCharCode(8645):String.fromCharCode(8645)+" "+current;
-    pill.title=m?"Scope switcher: "+current:"Switch between this computer and your servers";
+    pill.title=m?"Scope switcher: "+current:"Switch between this computer and your deploy servers";
   }
   pill.onclick=function(){if(min){set(false)}else{panel.hidden=!panel.hidden}};
   pill.setAttribute("aria-haspopup","menu");

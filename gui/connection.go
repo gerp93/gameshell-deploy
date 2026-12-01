@@ -99,7 +99,7 @@ func menuLabel(name string) string {
 func (a *App) appMenu() *menu.Menu {
 	info := a.shell.Info()
 	m := menu.NewMenu()
-	conn := m.AddSubmenu("Connection")
+	conn := m.AddSubmenu("Deploy server")
 	conn.AddRadio(connection.LocalName, info.Local(), nil, func(*menu.CallbackData) {
 		a.switchTo(connection.ScopeLocal)
 	})
@@ -110,7 +110,7 @@ func (a *App) appMenu() *menu.Menu {
 		})
 	}
 	conn.AddSeparator()
-	conn.AddText("Manage servers…", nil, func(*menu.CallbackData) {
+	conn.AddText("Manage deploy servers…", nil, func(*menu.CallbackData) {
 		a.manageServers()
 	})
 	conn.AddText("Reload / reconnect", keys.CmdOrCtrl("r"), func(*menu.CallbackData) {
