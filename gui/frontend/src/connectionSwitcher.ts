@@ -136,7 +136,12 @@ export function createConnectionSwitcher(): HTMLElement {
     for (const sv of info.servers) {
       const li = el("li");
       const text = el("span", "server-text");
-      text.append(el("strong", undefined, sv.name), el("span", "server-url", sv.url));
+      const nameEl = el("strong", "server-name", sv.name);
+      nameEl.title = sv.name;
+      const urlEl = el("span", "server-url", sv.url);
+      urlEl.title = sv.url;
+      text.append(nameEl, urlEl);
+      const actions = el("span", "server-actions");
       const edit = el("button", "secondary", "Edit deploy server…");
       edit.type = "button";
       edit.onclick = () => openEdit(sv);
@@ -161,7 +166,8 @@ export function createConnectionSwitcher(): HTMLElement {
           })
           .catch((err) => window.alert(String(err?.message ?? err)));
       };
-      li.append(text, edit, remove);
+      actions.append(edit, remove);
+      li.append(text, actions);
       list.appendChild(li);
     }
     form.appendChild(list);
