@@ -241,7 +241,8 @@ other.** [`auto-release.yml`](.github/workflows/auto-release.yml) bumps a
 patch version and ships a release on every push to the default branch —
 this is the default, always-on path, per KVG_Standards. If you need a
 deliberately chosen version instead, run the "Cut Release" workflow from
-the Actions tab (pick the branch/ref, type a version like `1.2.3`) — see
+the Actions tab (pick the branch/ref, type a version like `1.2.3`; optionally `platforms`,
+default `windows,linux,macos`, to leave one out when its runner is stuck) — see
 [cut-release.yml](.github/workflows/cut-release.yml). Both call
 KVG_Standards' `release-go-gui.yml` reusable workflow to actually build and
 publish the GUI for Windows/Linux/macOS. After that job, each workflow also
