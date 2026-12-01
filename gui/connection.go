@@ -66,7 +66,7 @@ func (a *App) appMenu() *menu.Menu {
 	conn.AddRadio("This computer", mode == connection.ModeLocal, nil, func(*menu.CallbackData) {
 		a.switchTo(connection.ModeLocal)
 	})
-	conn.AddRadio("Holocron web UI", mode == connection.ModeHolocron, nil, func(*menu.CallbackData) {
+	conn.AddRadio("Server web UI", mode == connection.ModeHolocron, nil, func(*menu.CallbackData) {
 		a.switchTo(connection.ModeHolocron)
 	})
 	conn.AddSeparator()

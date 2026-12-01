@@ -131,7 +131,7 @@ func Probe(ctx context.Context, rawURL string) error {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		return fmt.Errorf("it answered with HTTP %d (the web server behind it is probably down)", resp.StatusCode)
+		return fmt.Errorf("the server answered with HTTP %d (the web server behind it is probably down)", resp.StatusCode)
 	}
 	return nil
 }

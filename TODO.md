@@ -18,7 +18,7 @@ and its `REPO_SCOPE.md` entry for that). Just what's not built yet.
   `bootstrap.sh` creates, and fails with a clear "box is not ready" message without them. Someone without that repo would need a
   self-contained bootstrap for those (or a way to point the script at their own database). Also the default env-file path
   `~/.config/kvguzzler/deploy.env` is named for another app (overridable with `HOLOCRON_ENV_FILE`).
-- Desktop Holocron mode: Linux/macOS builds use the same code but the link guard's address is untested there (it is written for
+- Desktop server mode: Linux/macOS builds use the same code but the link guard's address is untested there (it is written for
   WebView2's `http://wails.localhost`); no tray icon (Wails 2 has none).
 
 ## Fixes

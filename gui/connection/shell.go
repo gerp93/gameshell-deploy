@@ -198,7 +198,7 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 		}
 		info := s.Info()
 		if info.Mode != ModeHolocron {
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not in Holocron mode"})
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not connected to a server"})
 			return
 		}
 		if err := s.cfg.Probe(r.Context(), info.HolocronURL); err != nil {

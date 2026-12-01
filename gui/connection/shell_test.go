@@ -150,7 +150,7 @@ func TestHolocronModeServesConnectingPage(t *testing.T) {
 	r := newRig(settings.Settings{Connection: "holocron"})
 	for _, p := range []string{"/", "/index.html"} {
 		w := r.do("GET", p, "")
-		if !strings.Contains(w.Body.String(), "Connecting to the Holocron") {
+		if !strings.Contains(w.Body.String(), "Connecting to the server") {
 			t.Errorf("%s: want the connecting page, got %q", p, w.Body.String())
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {

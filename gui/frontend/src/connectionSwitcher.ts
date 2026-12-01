@@ -1,7 +1,7 @@
 import { IS_WEB, getConnection, setConnection } from "./api";
 
 // An optional extra: instead of running here, this window can show the
-// gameshell-deploy web UI that someone hosts on a server (the "Holocron", on a
+// gameshell-deploy web UI that someone hosts on a server (for example on a
 // home server over Tailscale). The app works fully on its own without it: this
 // computer is the default, nothing is contacted until an address is confirmed
 // here, and the choice is remembered. Once on the server's page, the Connection
@@ -12,7 +12,7 @@ export function createConnectionSwitcher(): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "secondary desktop-only";
-  button.textContent = "Use a Holocron…";
+  button.textContent = "Connect to a server…";
   button.title = "Optional: show a gameshell-deploy web UI that you host on a server, instead of running here.";
   if (IS_WEB) return button;
 
@@ -20,7 +20,7 @@ export function createConnectionSwitcher(): HTMLElement {
   dialog.className = "connection-dialog";
   dialog.innerHTML = `
     <form method="dialog">
-      <h2>Use a Holocron (optional)</h2>
+      <h2>Connect to a server (optional)</h2>
       <p>gameshell-deploy works on its own: it runs the deploy scripts on this computer, and nothing here needs a server.</p>
       <p>If you also run the gameshell-deploy <em>web</em> UI on a server of yours (for example a home server, reached over
       Tailscale), this window can show that instead. Only the page itself is loaded: nothing is stored or sent, and the server

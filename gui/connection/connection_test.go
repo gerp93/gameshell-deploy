@@ -140,7 +140,7 @@ func TestConnectingPage(t *testing.T) {
 	if strings.Contains(page, `"><script>x</script>`) {
 		t.Error("address was not escaped")
 	}
-	for _, want := range []string{"Can't reach the Holocron", "every 15 seconds", "Use this computer instead", `post("probe")`, "var SECS=15;"} {
+	for _, want := range []string{"Can't reach the server", "every 15 seconds", "Use this computer instead", `post("probe")`, "var SECS=15;"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}

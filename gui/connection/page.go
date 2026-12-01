@@ -49,14 +49,14 @@ input{font:inherit;padding:7px 9px;border-radius:6px;border:1px solid #6b7488;ba
 @keyframes s{to{transform:rotate(360deg)}}
 </style></head>
 <body><main>
-<h1 id="title"><span class="spin"></span>Connecting to the Holocron&hellip;</h1>
+<h1 id="title"><span class="spin"></span>Connecting to the server&hellip;</h1>
 <p class="addr">{{URL}}</p>
 <p id="reason" class="dim"></p>
-<p id="hint" class="dim" hidden>Check that the Holocron is on and that Tailscale is connected on this computer. This page tries again by itself every {{SECS}} seconds.</p>
+<p id="hint" class="dim" hidden>Check that the server is on and that this computer can reach it (for example, that Tailscale or your VPN is connected). This page tries again by itself every {{SECS}} seconds.</p>
 <p><button id="retry" class="primary" hidden>Try again now</button><button id="local">Use this computer instead</button></p>
 <p id="count" class="dim"></p>
-<details><summary>Change the Holocron address</summary>
-<input id="addr" type="text" spellcheck="false" value="{{URLATTR}}" aria-label="Holocron address">
+<details><summary>Change the server address</summary>
+<input id="addr" type="text" spellcheck="false" value="{{URLATTR}}" aria-label="Server address">
 <button id="save">Save and connect</button><button id="reset">Use the default</button>
 <p id="err"></p></details>
 </main>
@@ -67,7 +67,7 @@ var timer=null,left=0,busy=false;
 function $(id){return document.getElementById(id)}
 function post(path,body){return fetch("__holocron/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{}),cache:"no-store"}).then(function(r){return r.json()})}
 function failed(why){
-  $("title").textContent="Can't reach the Holocron";
+  $("title").textContent="Can't reach the server";
   $("reason").textContent=why||"It did not answer.";
   $("hint").hidden=false;$("retry").hidden=false;
   left=SECS;tick();
@@ -82,7 +82,7 @@ function tick(){
 function check(){
   if(busy)return;busy=true;clearTimeout(timer);
   $("count").textContent="";
-  $("title").innerHTML='<span class="spin"></span>Connecting to the Holocron&hellip;';
+  $("title").innerHTML='<span class="spin"></span>Connecting to the server&hellip;';
   post("probe").then(function(r){
     busy=false;
     if(r&&r.ok){location.replace(r.url);return}
