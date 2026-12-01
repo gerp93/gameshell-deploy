@@ -150,5 +150,9 @@ func Reason(err error) string {
 	if msg == "" {
 		return "It did not answer."
 	}
-	return strings.ToUpper(msg[:1]) + msg[1:] + "."
+	msg = strings.ToUpper(msg[:1]) + msg[1:]
+	if !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+	return msg
 }

@@ -111,6 +111,9 @@ func TestProbeClosedPort(t *testing.T) {
 	if err == nil {
 		t.Fatal("a closed port should be unreachable")
 	}
+	if strings.HasSuffix(err.Error(), "..") {
+		t.Errorf("reason ends in a doubled full stop: %q", err)
+	}
 	if strings.Contains(err.Error(), "http://") {
 		t.Errorf("reason should not repeat the URL: %q", err)
 	}
