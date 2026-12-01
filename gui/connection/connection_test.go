@@ -163,7 +163,7 @@ func TestConnectingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		escLT(`"name":"Home `), `"url":"https://home.example.ts.net:8101"`, `"secs":15`,
-		"Can't reach ", "Connecting to ", `post("probe")`, `post("scope",`, `post("url",`,
+		"Can't reach the deploy server ", "Connecting to the deploy server ", `post("probe")`, `post("scope",`, `post("url",`,
 		`"id":"local","name":"This computer"`, `"id":"s2","name":"Work","active":false`,
 	} {
 		if !strings.Contains(page, want) {
@@ -184,7 +184,7 @@ func TestGuardScript(t *testing.T) {
 		`"https://home.example.ts.net:8101"`, `"http://wails.localhost"`, "/__holocron/",
 		`"open?u="`, "api+\"switch?s=\"", "&manage=1",
 		`{"id":"local","name":"This computer","active":false}`, escLT(`{"id":"s1","name":"Home `), `{"id":"s2","name":"Work","active":false}`,
-		"location.origin!==remote", "attachShadow", "Manage servers", "Minimize", "data-gsd-switch",
+		"location.origin!==remote", "attachShadow", "Manage deploy servers", "Minimize", "data-gsd-switch",
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("script lacks %q", want)

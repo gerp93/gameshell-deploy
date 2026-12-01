@@ -23,16 +23,18 @@ Go/Wails conventions rather than the bash conventions below. It only adds
 non-interactive flags to `create.sh`/`delete.sh`/`redeploy.sh` (see their headers; `redeploy.sh --check` is the query-only mode the GUI uses to nudge the operator when the branch has undeployed code, parsed from its `REDEPLOY_CHECK` lines); it never
 hardcodes game-specific values, and it drives the scripts the same way the CLI
 does — by app name, reading/writing `games/APP_NAME/deploy.conf`.
-The desktop app is standalone by default; showing a saved server's web UI in its
+The desktop app is standalone by default; showing a saved deploy server's web UI in its
 window is an optional extra (`gui/connection/`, see gui/README.md): a header
-scope switcher [This computer | server...] over a user-managed list of servers
-(`servers` and `activeScope` in settings.json). Keep it that way: nothing may
-contact or require a server or Tailscale until the user picks one, nothing is
-saved until they add one, and every server's name and address stays
-user-editable. The maintainer's own address is only a clearable suggestion in the
-Add server dialog, never a built-in server. User-visible text says "server",
-never "Holocron" (the `holocron` identifiers, the legacy `connection`/`holocronURL`
-settings keys it migrates from, and the `/__holocron/` endpoints keep their names).
+scope switcher [This computer | deploy server...] over a user-managed list of deploy
+servers (`servers` and `activeScope` in settings.json). Keep it that way: nothing
+may contact or require a deploy server or Tailscale until the user picks one,
+nothing is saved until they add one, and every deploy server's name and address
+stays user-editable. The maintainer's own address is only a clearable suggestion
+in the Add deploy server dialog, never a built-in one. A *deploy server* (where the
+pipeline runs) is not a *deploy target* (where a game is installed, `TARGET` in
+deploy.conf). User-visible text says "deploy server", never "Holocron" (the
+`holocron` identifiers, the legacy `connection`/`holocronURL` settings keys it
+migrates from, and the `/__holocron/` endpoints keep their names).
 
 `gui/` also holds a **headless web mode** (`gui/cmd/web`, `gui/web`, with the
 shared logic in `gui/backend`): the same frontend and backend served over HTTP

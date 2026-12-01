@@ -94,7 +94,7 @@ func activeServer(servers []settings.Server, scope string) (settings.Server, boo
 func hostName(addr string) string {
 	u, err := url.Parse(addr)
 	if err != nil || u.Hostname() == "" {
-		return "server"
+		return "deploy server"
 	}
 	return u.Hostname()
 }
@@ -140,7 +140,7 @@ func nameTaken(servers []settings.Server, exceptID, name string) bool {
 // typed but unusable is an error the user fixes (AddressError).
 func checkServer(servers []settings.Server, id, rawName, rawURL string) (settings.Server, error) {
 	if strings.TrimSpace(rawURL) == "" {
-		return settings.Server{}, &AddressError{"enter the server's web UI address"}
+		return settings.Server{}, &AddressError{"enter the deploy server's web UI address"}
 	}
 	addr, err := NormalizeURL(rawURL)
 	if err != nil {
@@ -150,7 +150,7 @@ func checkServer(servers []settings.Server, id, rawName, rawURL string) (setting
 	if name == "" {
 		name = uniqueName(servers, id, "", hostName(addr))
 	} else if nameTaken(servers, id, name) {
-		return settings.Server{}, &AddressError{fmt.Sprintf("there is already a server (or scope) named %q: pick another name", name)}
+		return settings.Server{}, &AddressError{fmt.Sprintf("there is already a deploy server (or scope) named %q: pick another name", name)}
 	}
 	for _, sv := range servers {
 		if sv.ID != id && strings.EqualFold(sv.URL, addr) {
