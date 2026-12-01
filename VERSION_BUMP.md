@@ -8,3 +8,4 @@ empty commit. Add a one-line entry below with the date and why, so the
 commit shows a real diff instead of nothing.
 
 - 2026-08-07 — created this file
+- 2026-11-30 — added the headless web front end and its linux/amd64 release asset (release-web.yml); the web binary is built by the release itself, no manual bump needed

@@ -7,7 +7,7 @@
 //   - a hint line saying where the current value came from, or that the
 //     operator typed it themselves and it's about to be saved
 
-import type { SecretCheckResult } from "./api";
+import { IS_WEB, type SecretCheckResult } from "./api";
 
 let nextRadioGroupID = 0;
 
@@ -19,8 +19,12 @@ export interface SecretField {
   // (e.g. after switching games) — re-evaluates from scratch.
   applyLoaded(envValue: string, keyringValue: string): void;
   // Clears the field back to its pre-load state (used by "Forget saved
-  // secrets" and after a run that didn't opt into "Remember").
+  // secrets" and after a run that didn't opt into "Remember"). A no-op in the
+  // web UI, where nothing is typed and the value lives on the server.
   reset(): void;
+  // Fills the field again from the last loaded values, after something other
+  // than reset() emptied it. Web UI only; does nothing on the desktop.
+  reapply(): void;
   // Re-renders the "Typed here…" hint to reflect the current "Remember
   // secrets" checkbox state — call when that checkbox changes, for any
   // field the operator has already typed into.
@@ -60,6 +64,9 @@ export function createSecretField(
   label.textContent = labelText;
   const input = document.createElement("input");
   if (type === "password") input.type = "password";
+  // The web UI never takes a secret from the browser: the server reads its own
+  // environment, and the field only shows whether a value is set there.
+  if (IS_WEB) input.readOnly = true;
 
   const radioGroup = document.createElement("div");
   radioGroup.className = "source-radio-group";
@@ -176,7 +183,9 @@ export function createSecretField(
     clearCheckResult();
     hint.textContent =
       source === "env"
-        ? "Pre-filled from an environment variable on this computer."
+        ? IS_WEB
+          ? "Set in the server's environment. The value stays on the server and is never sent to this browser."
+          : "Pre-filled from an environment variable on this computer."
         : "Pre-filled from the OS keychain (saved via \"Remember secrets\").";
   }
 
@@ -230,10 +239,13 @@ export function createSecretField(
         hint.textContent = "Pre-filled — an environment variable and the OS keychain both hold this same value.";
       }
       onSourceSelect?.();
+    } else if (IS_WEB) {
+      hint.textContent = "Not set in the server's environment. Add it to the service's secrets and restart; it cannot be entered here.";
     }
   }
 
   function reset() {
+    if (IS_WEB) return;
     input.value = "";
     lastEnvValue = "";
     lastKeyringValue = "";
@@ -260,6 +272,9 @@ export function createSecretField(
     input,
     applyLoaded,
     reset,
+    reapply: () => {
+      if (IS_WEB) applyLoaded(lastEnvValue, lastKeyringValue);
+    },
     refreshTypedHint,
     setChecker,
     hasChecker: () => checker !== null,

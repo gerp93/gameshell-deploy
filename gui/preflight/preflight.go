@@ -15,6 +15,7 @@ import (
 
 	"gameshell-deploy-gui/deployconf"
 	"gameshell-deploy-gui/holocron"
+	"gameshell-deploy-gui/paths"
 	"gameshell-deploy-gui/platform"
 )
 
@@ -104,7 +105,7 @@ func addHolocronChecks(opsDir string, games []GameChecks) []GameChecks {
 	if opsDir == "" {
 		return games
 	}
-	entries, err := os.ReadDir(filepath.Join(opsDir, "games"))
+	entries, err := os.ReadDir(paths.GamesDir(opsDir))
 	if err != nil {
 		return games
 	}
@@ -113,7 +114,7 @@ func addHolocronChecks(opsDir string, games []GameChecks) []GameChecks {
 		if !e.IsDir() {
 			continue
 		}
-		path := filepath.Join(opsDir, "games", e.Name(), "deploy.conf")
+		path := filepath.Join(paths.GamesDir(opsDir), e.Name(), "deploy.conf")
 		if !deployconf.Exists(path) {
 			continue
 		}
@@ -196,7 +197,7 @@ func checkRepos(opsDir string) []GameChecks {
 	if opsDir == "" {
 		return nil
 	}
-	entries, err := os.ReadDir(filepath.Join(opsDir, "games"))
+	entries, err := os.ReadDir(paths.GamesDir(opsDir))
 	if err != nil {
 		return nil
 	}
@@ -211,7 +212,7 @@ func checkRepos(opsDir string) []GameChecks {
 		if !e.IsDir() {
 			continue
 		}
-		path := filepath.Join(opsDir, "games", e.Name(), "deploy.conf")
+		path := filepath.Join(paths.GamesDir(opsDir), e.Name(), "deploy.conf")
 		if !deployconf.Exists(path) {
 			continue
 		}

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 
+	"gameshell-deploy-gui/paths"
 	"gameshell-deploy-gui/platform"
 )
 
@@ -469,7 +470,7 @@ func run(appName, opsDir, scriptPath string, args []string, env []string, label 
 	var logMu sync.Mutex
 	var logFile *os.File
 	if opsDir != "" {
-		logPath := filepath.Join(opsDir, "games", appName, "last-"+label+".log")
+		logPath := filepath.Join(paths.GameDir(opsDir, appName), "last-"+label+".log")
 		if f, err := os.Create(logPath); err == nil {
 			logFile = f
 			defer logFile.Close()

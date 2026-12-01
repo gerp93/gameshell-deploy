@@ -1,18 +1,22 @@
 package main
 
 import (
+	"context"
 	"embed"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"gameshell-deploy-gui/backend"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 // appVersion identifies this build for kvgupdate's update check (see
-// CheckForUpdate/ApplyUpdate in app.go). Stamped at build time by
+// CheckForUpdate/ApplyUpdate in backend/backend.go). Stamped at build time by
 // KVG_Standards' release-go-gui.yml via `-X main.appVersion=vX.Y.Z`.
 //
 // A build that skips that workflow (a local `wails build`) keeps this
@@ -22,6 +26,31 @@ var assets embed.FS
 // mean every "Check for Update" click re-applied the latest release,
 // whether or not anything had actually changed.
 var appVersion = "0.0.0-dev"
+
+// App is the Wails-bound backend: the shared backend.App (every exported
+// method of which the frontend calls as window.go.main.App.<Method>) plus the
+// desktop window's context. The headless web front end in cmd/web binds the
+// same backend.App to HTTP instead.
+type App struct {
+	*backend.App
+	ctx context.Context
+}
+
+func NewApp() *App {
+	a := &App{}
+	a.App = backend.New(backend.Options{
+		Version: appVersion,
+		Emit: func(event string, payload any) {
+			runtime.EventsEmit(a.ctx, event, payload)
+		},
+		Context: func() context.Context { return a.ctx },
+	})
+	return a
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+}
 
 func main() {
 	app := NewApp()

@@ -303,7 +303,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   backupWarning.className = "status-line";
 
   const rememberWrap = document.createElement("div");
-  rememberWrap.className = "field";
+  rememberWrap.className = "field desktop-only"; // there is no keychain on the web server
   const rememberLabel = document.createElement("label");
   rememberLabel.className = "extra-env-check";
   const rememberCheck = document.createElement("input");
@@ -350,7 +350,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
 
   const openBackupsButton = document.createElement("button");
   openBackupsButton.type = "button";
-  openBackupsButton.className = "secondary";
+  openBackupsButton.className = "secondary desktop-only"; // opens a folder on the machine the app runs on
   openBackupsButton.textContent = "Open backups folder";
   // Stays clickable even while the rest of the panel is disabled (e.g.
   // preflight failing) — it's just inspecting files, not deploying.

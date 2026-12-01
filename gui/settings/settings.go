@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // Settings holds the non-secret preferences remembered between runs.
@@ -20,7 +21,27 @@ type Settings struct {
 	RememberSecrets bool `json:"rememberSecrets"`
 }
 
+var (
+	dirMu       sync.RWMutex
+	dirOverride string
+)
+
+// SetDir keeps settings.json directly inside dir instead of the per-user config
+// folder. The web mode uses it to store state under its data directory; the
+// desktop app never calls it.
+func SetDir(dir string) {
+	dirMu.Lock()
+	defer dirMu.Unlock()
+	dirOverride = dir
+}
+
 func path() (string, error) {
+	dirMu.RLock()
+	overrideDir := dirOverride
+	dirMu.RUnlock()
+	if overrideDir != "" {
+		return filepath.Join(overrideDir, "settings.json"), nil
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

@@ -79,3 +79,12 @@ jobs:
       windows_installer_preserve_paths: games
     permissions:
       contents: write
+
+  # The headless web front end (linux/amd64), attached to the release above.
+  web:
+    needs: [tag, release]
+    uses: ./.github/workflows/release-web.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+    permissions:
+      contents: write

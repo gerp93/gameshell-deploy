@@ -466,3 +466,21 @@ func requireNonEmpty(errs *[]string, name, value string) {
 		*errs = append(*errs, name+" is required")
 	}
 }
+
+// ExtraEnvNames returns the resolved env var names of conf's EXTRA_ENV_VARS (a
+// '+'-marked name gets ENV_VAR_PREFIX_ in front), in listed order. The web mode
+// uses it to accept only the extra secrets a game declares.
+func ExtraEnvNames(conf DeployConf) []string {
+	var names []string
+	for _, tok := range extraEnvTokens(conf.ExtraEnvVars) {
+		name, concatPrefix, ok := parseExtraEnvToken(tok)
+		if !ok {
+			continue
+		}
+		if concatPrefix && strings.TrimSpace(conf.EnvVarPrefix) != "" {
+			name = strings.TrimSpace(conf.EnvVarPrefix) + "_" + name
+		}
+		names = append(names, name)
+	}
+	return names
+}

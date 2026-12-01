@@ -7,7 +7,8 @@
 #         ./create.sh APP_NAME --list-regions
 #         ./create.sh --list-ssh-keys
 #   APP_NAME is the game name (e.g., timeline-trivia, card-judge). Config and
-#   backups are read from games/APP_NAME/ relative to this script — deploy.conf
+#   backups are read from games/APP_NAME/ relative to this script (or from
+#   $GAMESHELL_DEPLOY_GAMES_DIR/APP_NAME/ when that is set, as the web UI does) — deploy.conf
 #   (see deploy.conf.template) and a backups/ directory holding at least one
 #   GPG-encrypted database backup (*.sql.gpg).
 #
@@ -141,7 +142,10 @@ if [ "$LIST_SSH_KEYS" -eq 1 ]; then
 fi
 
 : "${APP_NAME_ARG:?Usage: ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--yes] [--list-tiers] [--list-regions]}"
-GAME_CONFIG_DIR="$OPS_DIR/games/$APP_NAME_ARG"
+# games/ normally sits beside this script; GAMESHELL_DEPLOY_GAMES_DIR (set by the
+# web UI) moves it, so per-game state can live apart from the install.
+GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
+GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
 # Both --list-* flags are query-only: they print and exit without deploying,
 # so everything below that exists to protect a real deploy (the staleness

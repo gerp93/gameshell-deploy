@@ -1,0 +1,195 @@
+// Command web is the headless front end for gameshell-deploy: the same
+// frontend and the same backend as the desktop app, served over HTTP so it can
+// run on a server with no display (and no Wails, GTK or webkit — it builds with
+// plain `go build`, CGO off). See package web for the protocol and
+// the README's "Web mode" section for how it is meant to be deployed: behind
+// `tailscale serve`, with secrets in its environment.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"gameshell-deploy-gui/backend"
+	"gameshell-deploy-gui/frontend"
+	"gameshell-deploy-gui/paths"
+	"gameshell-deploy-gui/settings"
+	"gameshell-deploy-gui/web"
+)
+
+// version is stamped at release time by `-X main.version=vX.Y.Z`.
+var version = "0.0.0-dev"
+
+const (
+	defaultListen = "127.0.0.1:8101"
+
+	envListen      = "GAMESHELL_DEPLOY_LISTEN"
+	envLogins      = "GAMESHELL_DEPLOY_ALLOWED_LOGINS"
+	envNonLoopback = "GAMESHELL_DEPLOY_ALLOW_NON_LOOPBACK"
+	envOpsDir      = "GAMESHELL_DEPLOY_OPS_DIR"
+	envHome        = "GAMESHELL_DEPLOY_HOME"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "gameshell-deploy-web:", err)
+		os.Exit(1)
+	}
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("gameshell-deploy-web", flag.ContinueOnError)
+	listen := fs.String("listen", envOr(envListen, defaultListen), "address to listen on ($"+envListen+"); loopback only unless -allow-non-loopback")
+	logins := fs.String("allowed-logins", os.Getenv(envLogins), "comma-separated Tailscale logins allowed in, matched against the Tailscale-User-Login header that `tailscale serve` sets ($"+envLogins+") — required")
+	nonLoopback := fs.Bool("allow-non-loopback", os.Getenv(envNonLoopback) == "1", "permit listening on a non-loopback address ($"+envNonLoopback+"=1). Anyone who can reach that address can forge the login header, so only do this on a network that is itself trusted")
+	opsDir := fs.String("ops-dir", os.Getenv(envOpsDir), "folder holding create.sh, delete.sh, templates/ and deploy.conf.template ($"+envOpsDir+"); default: found above this executable")
+	home := fs.String("home", os.Getenv(envHome), "data folder for games/ and settings.json ($"+envHome+"); default: games/ inside -ops-dir, settings in the user config dir")
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *showVersion {
+		fmt.Println(version)
+		return nil
+	}
+
+	allowed := splitLogins(*logins)
+	if len(allowed) == 0 {
+		return fmt.Errorf("no allowed logins: set -allowed-logins or $%s (comma-separated Tailscale logins, e.g. you@example.com)", envLogins)
+	}
+	if !isLoopback(*listen) && !*nonLoopback {
+		return fmt.Errorf("refusing to listen on %q: it is not a loopback address. Bind 127.0.0.1 and put `tailscale serve` in front, or pass -allow-non-loopback if you really mean it", *listen)
+	}
+
+	ops := *opsDir
+	if ops == "" {
+		found, err := backend.FindOpsDir("")
+		if err != nil {
+			return fmt.Errorf("%w (set -ops-dir / $%s)", err, envOpsDir)
+		}
+		ops = found
+	} else if err := backend.ValidateOpsDir(ops); err != nil {
+		return err
+	}
+	ops, err := filepath.Abs(ops)
+	if err != nil {
+		return err
+	}
+
+	if *home != "" {
+		dataDir, err := filepath.Abs(*home)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Join(dataDir, "games"), 0o755); err != nil {
+			return fmt.Errorf("data folder: %w", err)
+		}
+		if err := paths.SetGamesDir(filepath.Join(dataDir, "games")); err != nil {
+			return err
+		}
+		settings.SetDir(dataDir)
+	}
+
+	assets, err := frontend.Dist()
+	if err != nil {
+		return err
+	}
+	hub := web.NewHub()
+	app := backend.New(backend.Options{
+		Version: version,
+		Emit:    hub.Publish,
+		Web:     true,
+		OpsDir:  ops,
+	})
+	logger := log.New(os.Stderr, "", log.LstdFlags)
+	srv, err := web.New(web.Config{API: app, Hub: hub, Assets: assets, AllowedLogins: allowed, Logger: logger})
+	if err != nil {
+		return err
+	}
+
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+	httpSrv := &http.Server{
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+
+	logger.Printf("gameshell-deploy-web %s listening on http://%s (scripts: %s, games: %s)", version, ln.Addr(), ops, paths.GamesDir(ops))
+	logger.Printf("allowed logins: %s", strings.Join(allowed, ", "))
+	if !isLoopback(*listen) {
+		logger.Printf("WARNING: listening on a non-loopback address; the login header can be forged by anything that reaches it")
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-stop:
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(ctx)
+	}
+}
+
+func splitLogins(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, ",") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// isLoopback reports whether every address hostport resolves to is a loopback
+// one. An empty host (":8101") or a wildcard (0.0.0.0, ::) listens on all
+// interfaces, so is not.
+func isLoopback(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil || host == "" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if !ip.IsLoopback() {
+			return false
+		}
+	}
+	return true
+}

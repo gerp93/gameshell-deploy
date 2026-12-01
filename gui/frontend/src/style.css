@@ -834,3 +834,111 @@ button.secondary:hover:not(:disabled) {
 .secret-check-config[hidden] {
   display: none;
 }
+
+/* --- web UI ------------------------------------------------------------- */
+
+/* Controls that act on the machine the app runs on (open a folder, update in
+   place, remember a secret in its keychain) make no sense in a browser. */
+html.web .desktop-only {
+  display: none !important;
+}
+
+/* --- narrow screens (a phone through tailscale serve) -------------------- */
+
+@media (max-width: 720px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  #app {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .app-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.7rem 1rem;
+  }
+
+  .header-actions {
+    flex-wrap: wrap;
+  }
+
+  .prereq-bar {
+    padding: 0 1rem;
+  }
+
+  /* The game list becomes a strip above the form instead of a side column. */
+  .app-layout {
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .sidebar {
+    width: auto;
+    height: auto;
+    max-height: 14rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem 1rem;
+  }
+
+  .sidebar-new {
+    margin-top: 0;
+  }
+
+  .main-content {
+    height: auto;
+    overflow: visible;
+    padding: 1rem;
+  }
+
+  .tab-bar {
+    overflow-x: auto;
+  }
+
+  .tab-button {
+    padding: 0.75rem 0.9rem;
+    white-space: nowrap;
+  }
+
+  /* Comfortable touch targets, and 16px text so iOS does not zoom on focus. */
+  button,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 2.5rem;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+    max-width: 100%;
+  }
+
+  .game-item {
+    padding: 0.7rem 0.6rem;
+  }
+
+  .log-pane {
+    height: 45vh;
+  }
+
+  .run-summary-params {
+    grid-template-columns: 1fr;
+  }
+
+  /* Long paths and git errors in the prerequisites list must wrap, not run off-screen. */
+  .prereq-list,
+  .check-row {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}
