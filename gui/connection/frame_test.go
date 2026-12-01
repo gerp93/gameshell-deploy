@@ -85,10 +85,11 @@ func TestWantsLocal(t *testing.T) {
 }
 
 func TestWindowTitleNamesTheServerAndTheWayBack(t *testing.T) {
-	if got := WindowTitle(Info{Scope: ScopeLocal}); got != "gameshell-deploy" {
+	if got := WindowTitle(Info{Scope: ScopeLocal, LocalAllowed: true}); got != "gameshell-deploy" {
 		t.Errorf("local title = %q", got)
 	}
-	info := Info{Scope: "a", Servers: []settings.Server{{ID: "a", Name: "Home", URL: "https://home.example"}}}
+	servers := []settings.Server{{ID: "a", Name: "Home", URL: "https://home.example"}}
+	info := Info{Scope: "a", Servers: servers, LocalAllowed: true}
 	got := WindowTitle(info)
 	if !strings.Contains(got, "Home") || !strings.Contains(got, HomeShortcutLabel) {
 		t.Errorf("server title = %q", got)
@@ -96,12 +97,24 @@ func TestWindowTitleNamesTheServerAndTheWayBack(t *testing.T) {
 	if strings.Contains(got, "http") {
 		t.Errorf("the title must not carry the address: %q", got)
 	}
+	// With this computer hidden the title does not promise a way back it lacks.
+	hidden := WindowTitle(Info{Scope: "a", Servers: servers})
+	if !strings.Contains(hidden, "Home") || strings.Contains(hidden, HomeShortcutLabel) {
+		t.Errorf("title with this computer hidden = %q", hidden)
+	}
 }
 
 func TestBackHelpMentionsEveryWayBack(t *testing.T) {
+	shown := BackHelp(Info{LocalAllowed: true})
 	for _, want := range []string{HomeShortcutLabel, "Deploy server", "This computer", LocalFlag} {
-		if !strings.Contains(BackHelp, want) {
+		if !strings.Contains(shown, want) {
 			t.Errorf("help text lacks %q", want)
+		}
+	}
+	hidden := BackHelp(Info{})
+	for _, want := range []string{HomeShortcutLabel, "Use this computer as fallback", FallbackLabel, LocalFlag, "File Shuttle"} {
+		if !strings.Contains(hidden, want) {
+			t.Errorf("help text with this computer hidden lacks %q", want)
 		}
 	}
 }

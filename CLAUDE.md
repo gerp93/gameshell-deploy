@@ -27,7 +27,13 @@ The desktop app is standalone by default; showing a saved deploy server's web UI
 window is an optional extra (`gui/connection/`, see gui/README.md): a header
 scope bar [This computer | deploy server...] over a user-managed list of deploy
 servers (`servers` and `activeScope` in settings.json), the same component in the same
-place in every scope. The window is always the bundled UI: for a deploy server its page
+place in every scope. With no deploy server saved, "This computer" is the only scope;
+once one is saved the server is the main place to deploy and "This computer" is a
+hidden fallback, shown only while the `allowLocalFallback` setting (a checkbox in the
+Deploy servers dialog, off by default) is on or for a `--local` run. That rule is
+`localAllowed` in `gui/connection/shell.go` (tested there); the frontend only draws
+`ConnectionInfo.localAllowed`. The app does not sync this computer's settings/backups
+with the server's: the operator keeps them in step outside it (File Shuttle). The window is always the bundled UI: for a deploy server its page
 is the server's own web UI in a sandboxed `<iframe>` under that bar
 (`frontend/src/remoteApp.ts`), never injected into or navigated away from, so the bar
 cannot be lost; the server must allow it (`-allow-desktop-app` in web mode, which

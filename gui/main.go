@@ -60,9 +60,11 @@ func (a *App) startup(ctx context.Context) {
 func main() {
 	app := NewApp()
 	if connection.WantsLocal(os.Args[1:]) {
-		// The way out of a deploy server page that shows no switcher: start on this
-		// computer and remember it. A failure to save still starts on this computer.
-		_, _ = app.shell.Select(connection.ScopeLocal)
+		// The way out of a deploy server page that shows no switcher, and the way
+		// to this computer while a deploy server hides it: start on this computer
+		// for this run and remember it. A failure to save still starts on this
+		// computer.
+		_, _ = app.shell.ForceLocal()
 	}
 
 	err := wails.Run(&options.App{

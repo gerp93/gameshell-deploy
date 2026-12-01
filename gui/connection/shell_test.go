@@ -222,7 +222,9 @@ func TestRemoveServerAndActiveScopeFallsBack(t *testing.T) {
 }
 
 func TestSelectValidates(t *testing.T) {
-	r := newRig(twoServers())
+	st := twoServers()
+	st.AllowLocalFallback = true // this computer is a valid choice only while it is allowed
+	r := newRig(st)
 	if _, err := r.shell.Select("zzz"); err == nil || r.shell.Scope() != "a" {
 		t.Error("an unknown scope must be refused and change nothing")
 	}
@@ -253,8 +255,16 @@ func TestBadStoredValuesFallBack(t *testing.T) {
 		ActiveScope: "bad",
 	})
 	info := r.shell.Info()
-	if !info.Local() {
-		t.Errorf("an active scope that is not a usable server means this computer: %+v", info)
+	if info.Scope != "ok" || info.LocalAllowed {
+		t.Errorf("an active scope that is not a usable server means the first saved one (this computer is hidden): %+v", info)
+	}
+	allowed := newRig(settings.Settings{
+		Servers:            []settings.Server{{ID: "ok", Name: "Fine", URL: "https://fine.example"}},
+		ActiveScope:        "bad",
+		AllowLocalFallback: true,
+	}).shell.Info()
+	if !allowed.Local() {
+		t.Errorf("with the fallback on, an unusable active scope means this computer: %+v", allowed)
 	}
 	if len(info.Servers) != 2 || info.Servers[0].Name != "Fine" || info.Servers[1].Name != "fine 2" {
 		t.Errorf("unusable entries are dropped and names kept unique: %+v", info.Servers)
@@ -269,7 +279,9 @@ func TestBadStoredValuesFallBack(t *testing.T) {
 }
 
 func TestStartPageIsTheBundledUIInEveryScope(t *testing.T) {
-	r := newRig(twoServers())
+	st := twoServers()
+	st.AllowLocalFallback = true
+	r := newRig(st)
 	for _, p := range []string{"/", "/index.html"} {
 		w := r.do("GET", p, "")
 		if w.Body.String() != "bundled:"+p {

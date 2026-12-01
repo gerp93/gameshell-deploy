@@ -27,6 +27,15 @@ type Settings struct {
 	// computer (the bundled UI driving the scripts here), or the ID of one of
 	// Servers. An ID that is not in Servers means this computer.
 	ActiveScope string `json:"activeScope,omitempty"`
+	// LastServer is the ID of the saved server last chosen, kept when the window
+	// is switched to this computer, so that the app can open on it again once
+	// this computer is hidden. An ID that is not in Servers means the first one.
+	LastServer string `json:"lastServer,omitempty"`
+	// AllowLocalFallback is the "also allow deploying from this computer
+	// (fallback)" checkbox. Once at least one server is saved, this computer is
+	// hidden from the scope bar unless this is on; with no server it is always the
+	// scope and this has no effect.
+	AllowLocalFallback bool `json:"allowLocalFallback,omitempty"`
 	// Connection and HolocronURL are the single-server setting of v0.1.37
 	// ("holocron" / the web UI's address). They are only read, to migrate to
 	// Servers and ActiveScope on the first change; package connection clears

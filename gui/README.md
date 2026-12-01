@@ -170,13 +170,28 @@ the deploy scripts on this computer and deploys to DigitalOcean, or to any host
 you configure (see the home-server target in [../README.md](../README.md)). No
 deploy server, no Tailscale and no web service are involved, and **nothing is
 contacted or stored for a deploy server until you ask for it**. A fresh install,
-and every install from before this option existed, stays on "this computer".
+and every install from before this option existed, stays on "this computer" until
+you save a deploy server.
 
 Optionally the same window can instead show the web UI of a **deploy server**,
 for example one on a home server reached over Tailscale (see "Web mode" below).
-You can save any number of deploy servers and switch between them and this
-computer, a bit like choosing a scope. This is the way File Shuttle's desktop app
-can show its hub's page.
+You can save any number of deploy servers and switch between them, a bit like
+choosing a scope. This is the way File Shuttle's desktop app can show its hub's
+page.
+
+**Once a deploy server is saved, it is the main place to deploy and this
+computer is only a fallback.** The point is one set of configs: the deploy
+server's `games/*/deploy.conf` and encrypted backups. So with at least one deploy
+server saved, **This computer is hidden from the scope bar** and the app opens on
+the last-used deploy server (else the first), and deploys happen there. A
+checkbox in the Deploy servers dialog, **Also allow deploying from this computer
+(fallback)** (off by default), brings **This computer** back next to the servers,
+working exactly as it does with no server. Ticking it is on you to keep safe:
+this computer's settings and backups are separate from the deploy server's, and
+the app does **not** sync them. Keep them in step yourself (for example with
+File Shuttle) before deploying from here. Removing the last deploy server
+restores the standalone app (This computer shown again, and the checkbox starts
+over at off for the next deploy server).
 
 **A deploy server is not a deploy target.** A *deploy server* is a machine that
 runs gameshell-deploy's web UI and the deploy scripts for you: where the
@@ -186,10 +201,12 @@ game gets installed. They are independent: a game can be deployed from one deplo
 server (or from this computer) to DigitalOcean or to some other host.
 
 - **The scope switcher.** The header always shows where the pipeline is running,
-  as a segmented switch: **[ This computer | Deploy server A | Deploy server B ]**,
-  the current one highlighted. Click a segment to switch; the choice is
-  remembered, so the next launch opens the same way. With no deploy server saved
-  there is just **This computer** and an **Add deploy server…** segment. With
+  as a segmented switch: **[ Deploy server A | Deploy server B ]**, plus
+  **This computer** at the front while it is shown (no deploy server saved, or the
+  fallback checkbox ticked, see above), the current one highlighted. Click a
+  segment to switch; the choice is remembered, so the next launch opens the same
+  way. With no deploy server saved there is just **This computer** and an **Add
+  deploy server…** segment. With
   many deploy servers (more than three) or a narrow window the same choices are a
   drop-down, ending in **Add deploy server…** and **Manage deploy servers…**. A
   gear button next to the switch opens the same list.
@@ -204,11 +221,14 @@ server (or from this computer) to DigitalOcean or to some other host.
 - **Managing deploy servers.** **Manage deploy servers…** (gear, drop-down, or
   **Deploy server → Manage deploy servers…** in the menu bar) lists the saved
   deploy servers with **Edit deploy server…** (name and address) and **Remove
-  deploy server** (asks twice). Removing the one the window was set to brings it
-  back to this computer.
+  deploy server** (asks twice), and the **Also allow deploying from this computer
+  (fallback)** checkbox. Removing the one the window was set to moves it to
+  another saved deploy server, or back to this computer when none is left.
 - **What is stored.** Only what you add: `settings.json` gets a `servers` list
-  (each with a stable `id`, a `name` and a `url`) and `activeScope` (`local`, or a
-  deploy server's id), never anything secret. A fresh install has neither and
+  (each with a stable `id`, a `name` and a `url`), `activeScope` (`local`, or a
+  deploy server's id), `lastServer` (the deploy server last used, so the app can
+  open on it while this computer is hidden) and `allowLocalFallback` (the
+  checkbox, absent while off), never anything secret. A fresh install has none and
   stays on "this computer"; nothing is stored or contacted until you add a deploy
   server, and none is contacted until you pick it. An existing file from v0.1.37
   (which had one, as `connection` and `holocronURL`) is converted on the first
@@ -219,22 +239,27 @@ server (or from this computer) to DigitalOcean or to some other host.
   computer and on a deploy server. On this computer the rest of the page is the
   deploy tool. On a deploy server the rest of the page is **that server's own web
   UI, in a frame under the bar**. Nothing is injected into the server's page, so
-  there is nothing to fail: the bar belongs to this app, and **This computer** is
-  one click away whatever the server's page does. The header also has the other
+  there is nothing to fail: the bar belongs to this app, and the way back is one
+  click away whatever the server's page does. The header also has the other
   controls that make sense for what is shown (on a deploy server: **Open in
   browser** instead of the data folder and spend badge).
-- **Extra ways back** (the bar is the main one):
+- **Extra ways back** (the bar is the main one). While This computer is shown they
+  go straight to it; while a deploy server hides it they offer it as the fallback
+  (after a confirm, which ticks the checkbox), so a deploy server that is down
+  never locks you out:
   1. **Ctrl+Shift+L**, a native shortcut the window handles itself, even while the
-     keyboard is inside the server's frame.
-  2. **Deploy server → This computer** in the menu bar (the saved deploy servers
-     are listed below it, the current one checked, then **Manage deploy
-     servers…** and **Reload / reconnect**, Ctrl+R). **Help → Getting back to this
-     computer…** shows these steps.
-  3. **The title bar** names the deploy server and says
-     "Ctrl+Shift+L = this computer".
+     keyboard is inside the server's frame. With This computer hidden it asks
+     "Use this computer as a fallback?" in a native dialog.
+  2. **Deploy server → This computer** in the menu bar (or **Use this computer as
+     fallback…** while it is hidden; the saved deploy servers are listed below it,
+     the current one checked, then **Manage deploy servers…** and **Reload /
+     reconnect**, Ctrl+R). **Help → Getting back…** shows these steps.
+  3. **The title bar** names the deploy server and, while This computer is shown,
+     says "Ctrl+Shift+L = this computer".
   4. **Start the app with `--local`** (for example `gameshell-deploy-gui.exe
      --local`, or a shortcut whose target ends in ` --local`). It starts on this
-     computer and remembers that.
+     computer for that run, shown in the bar even while it is hidden, without
+     ticking the checkbox; the next start follows the rule above again.
   5. **Edit the settings file** with the app closed: remove the `activeScope`
      line from `settings.json` (Windows `%APPDATA%\gameshell-deploy-gui\`,
      macOS `~/Library/Application Support/gameshell-deploy-gui/`, Linux
@@ -264,10 +289,13 @@ server (or from this computer) to DigitalOcean or to some other host.
   way cannot be shown in the window**: instead of a blank frame the window says
   so ("<name> can't be shown inside this app yet", naming the header that
   forbids it) and offers **Open in browser**, **Try again now** and **This
-  computer**.
+  computer** (while This computer is hidden: **Use this computer as fallback**).
 - **When the deploy server cannot be reached** the window shows
   "Can't reach the deploy server <its name>" below the bar, tries again every 15
-  seconds, and has **Try again now** and **This computer**. The address is
+  seconds, and has **Try again now** and **This computer**, or, while a deploy
+  server hides This computer, **Use this computer as fallback**: one click and a
+  confirm that explains the settings and backups must match the deploy server's,
+  then it ticks the checkbox and opens This computer. The address is
   corrected with the gear next to the bar. It never shows a copy of the deploy
   server's screens.
 
@@ -277,7 +305,9 @@ rules, the reachability and framing check (`connection.go`, `frame.go`) and the
 middleware that tells the start page what it may frame (`shell.go`). `main.go`
 puts that middleware in front of the bundled UI; `connection.go` has the menu and
 title and the bound `GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/
-`RemoveServer`/`CheckServer`. The frontend starts in `frontend/src/main.ts`, which
+`RemoveServer`/`SetLocalFallback`/`CheckServer`. The rule for whether This
+computer is shown (`localAllowed`) lives in `connection/shell.go`, is tested there
+and reaches the frontend as `ConnectionInfo.localAllowed`. The frontend starts in `frontend/src/main.ts`, which
 loads either `localApp.ts` (the deploy tool, so a deploy server's window never
 runs anything on this computer) or `remoteApp.ts` (the frame and its status
 panels); both build their header with `appHeader.ts`, whose scope bar is
