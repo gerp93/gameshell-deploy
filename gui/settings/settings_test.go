@@ -67,7 +67,7 @@ func TestOldSettingsFilesStillLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LastAppName != "card-judge" || !got.RememberSecrets || len(got.Servers) != 0 || got.ActiveScope != "" || got.Connection != "" || got.HolocronURL != "" {
+	if got.LastAppName != "card-judge" || !got.RememberSecrets || len(got.Servers) != 0 || got.ActiveScope != "" || got.Connection != "" || got.HolocronURL != "" || got.AllowLocalFallback || got.LastServer != "" {
 		t.Errorf("an existing install must keep its settings and stay on this computer: %+v", got)
 	}
 
@@ -79,5 +79,43 @@ func TestOldSettingsFilesStillLoad(t *testing.T) {
 	got, err = Load()
 	if err != nil || got.Connection != "holocron" || got.HolocronURL != "https://h.example:8101" {
 		t.Errorf("the v0.1.37 keys must still load: %+v, %v", got, err)
+	}
+}
+
+func TestAllowLocalFallbackDefaultsOffAndRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	SetDir(dir)
+	t.Cleanup(func() { SetDir("") })
+
+	// Off by default, and not written while off.
+	if got, err := Load(); err != nil || got.AllowLocalFallback {
+		t.Fatalf("fresh install: %+v, %v", got, err)
+	}
+	if err := Save(Settings{Theme: "neon"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "allowLocalFallback") || strings.Contains(string(data), "lastServer") {
+		t.Errorf("the default must not add keys to the file: %s", data)
+	}
+
+	want := Settings{
+		Servers:            []Server{{ID: "s1", Name: "Home", URL: "https://home.example:8101"}},
+		ActiveScope:        "s1",
+		LastServer:         "s1",
+		AllowLocalFallback: true,
+	}
+	if err := Save(want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Load(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("round trip: %+v, %v", got, err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, "settings.json"))
+	if !strings.Contains(string(data), `"allowLocalFallback": true`) {
+		t.Errorf("the key is named allowLocalFallback: %s", data)
 	}
 }

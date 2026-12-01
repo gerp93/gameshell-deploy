@@ -102,6 +102,14 @@ export interface SavedServer {
 export interface ConnectionInfo {
   scope: string;
   servers: SavedServer[];
+  /**
+   * Whether "This computer" is offered in the scope bar: always when no server is
+   * saved; once one is, only while allowLocalFallback is on (or for a run started
+   * with --local). Decided in Go (connection/shell.go).
+   */
+  localAllowed: boolean;
+  /** The saved "also allow deploying from this computer (fallback)" checkbox. */
+  allowLocalFallback: boolean;
   suggested: SavedServer; // offered, clearable, in the Add server dialog; never saved on its own
 }
 
@@ -322,6 +330,8 @@ export const addServer = (name: string, url: string): Promise<ConnectionInfo> =>
   Backend.AddServer(name, url) as Promise<ConnectionInfo>;
 export const updateServer = (id: string, name: string, url: string): Promise<ConnectionInfo> =>
   Backend.UpdateServer(id, name, url) as Promise<ConnectionInfo>;
+export const setLocalFallback = (allow: boolean): Promise<ConnectionInfo> =>
+  Backend.SetLocalFallback(allow) as Promise<ConnectionInfo>;
 export const removeServer = (id: string): Promise<ConnectionInfo> => Backend.RemoveServer(id) as Promise<ConnectionInfo>;
 /** What asking a saved server found: whether it answers and whether it allows being shown in a frame. */
 export interface ConnectionCheck {

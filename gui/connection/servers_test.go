@@ -103,10 +103,11 @@ func TestMigrationOnLoadStaysOnThisComputerOrKeepsTheConnection(t *testing.T) {
 			t.Errorf("%s: %+v", name, info)
 		}
 	}
-	// Connected once and back on this computer: the server is kept but not active.
+	// Connected once and back on this computer: the server is kept. A saved server
+	// is the main place now, so the window opens on it and this computer is hidden.
 	info = newRig(settings.Settings{Connection: "local", HolocronURL: "https://h.example:8101"}).shell.Info()
-	if !info.Local() || len(info.Servers) != 1 {
-		t.Errorf("kept but inactive: %+v", info)
+	if info.Local() || len(info.Servers) != 1 || info.Scope != "legacy" || info.LocalAllowed {
+		t.Errorf("kept, and now the one to open on: %+v", info)
 	}
 }
 

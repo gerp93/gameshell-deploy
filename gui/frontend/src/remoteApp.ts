@@ -3,6 +3,7 @@ import { createAppControls } from "./appControls";
 import { createAppHeader } from "./appHeader";
 import { createSpinner } from "./spinner";
 import { createThemeSwitcher } from "./themeSwitcher";
+import { enableLocalFallback, fallbackConfirmText } from "./localFallback";
 
 // The window when the scope is a deploy server: the same header and scope bar as
 // on this computer (appHeader.ts), and below it the server's own web UI in a
@@ -37,7 +38,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 }
 
-export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void {
+export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void {
   const app = document.getElementById("app")!;
   const origin = new URL(server.url).origin;
 
@@ -94,6 +95,33 @@ export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void
       .catch((err) => window.alert(String(err?.message ?? err)));
   };
 
+  // The way out when the server is down. While this computer is offered in the
+  // scope bar it is just that; while it is hidden (the server is the main place)
+  // the button turns the fallback setting on, after a confirm that says what that
+  // means, so a down server never locks the window out.
+  const localButton = (): HTMLButtonElement => {
+    if (info.localAllowed) return button("This computer", goLocal);
+    return button("Use this computer as fallback", confirmFallback);
+  };
+
+  const confirmFallback = (): void => {
+    clearTimers();
+    attempt++; // drop any check still in flight
+    const failure = el("p", "connection-error");
+    failure.setAttribute("role", "alert");
+    showStatus(
+      el("h2", undefined, "Use this computer as a fallback?"),
+      el("p", undefined, fallbackConfirmText(server.name)),
+      failure,
+      button(
+        "Yes, use this computer as fallback",
+        () => void enableLocalFallback().catch((err) => (failure.textContent = String(err?.message ?? err))),
+        true,
+      ),
+      button("Cancel", connect),
+    );
+  };
+
   const connecting = (): void => {
     showStatus(el("h2", undefined, `Connecting to the deploy server ${server.name}…`), createSpinner("Checking the deploy server…"));
   };
@@ -122,7 +150,7 @@ export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void
       ),
       count,
       button("Try again now", connect, true),
-      button("This computer", goLocal),
+      localButton(),
     );
     tick();
   };
@@ -146,7 +174,7 @@ export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void
       ),
       button("Open in browser", () => void openURL(server.url), true),
       button("Try again now", connect),
-      button("This computer", goLocal),
+      localButton(),
     );
   };
 

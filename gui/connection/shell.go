@@ -14,6 +14,15 @@ type Info struct {
 	Scope string `json:"scope"`
 	// Servers are the saved servers, in the order they were added. Never nil.
 	Servers []settings.Server `json:"servers"`
+	// LocalAllowed is whether "This computer" is shown in the scope bar and can be
+	// chosen: always when no server is saved (the app works on its own), and once
+	// one is, only while the fallback setting is on (or for a run started with
+	// --local). See localAllowed.
+	LocalAllowed bool `json:"localAllowed"`
+	// AllowLocalFallback is the saved checkbox "also allow deploying from this
+	// computer (fallback)". It can be on while no server is saved; LocalAllowed is
+	// what decides what is shown.
+	AllowLocalFallback bool `json:"allowLocalFallback"`
 	// Suggested is the maintainer's server, offered (and clearable) in the Add
 	// server dialog. It is not saved and never contacted unless added.
 	Suggested settings.Server `json:"suggested"`
@@ -45,9 +54,37 @@ type Config struct {
 type Shell struct {
 	cfg Config
 
-	mu      sync.Mutex
-	scope   string
-	servers []settings.Server
+	mu         sync.Mutex
+	scope      string
+	servers    []settings.Server
+	allowLocal bool // the saved fallback checkbox
+	// forceLocal is the --local start option: this computer is shown and chosen
+	// for this run even though a server hides it, until a server is chosen or the
+	// fallback setting is turned off. It is never saved.
+	forceLocal bool
+}
+
+// localAllowed is the one rule for whether this computer is a scope: with no
+// saved server the app is standalone and it always is; with one it is only a
+// fallback, shown when the setting is on or this run was started with --local.
+func localAllowed(servers []settings.Server, allowFallback, forced bool) bool {
+	return len(servers) == 0 || allowFallback || forced
+}
+
+// resolveScope is the scope a window opens on. A saved server that is still saved
+// stays chosen; otherwise it is this computer when that is allowed, and when it
+// is hidden the last-used server, else the first.
+func resolveScope(servers []settings.Server, active, last string, allowFallback, forced bool) string {
+	if _, ok := activeServer(servers, active); ok {
+		return active
+	}
+	if localAllowed(servers, allowFallback, forced) {
+		return ScopeLocal
+	}
+	if _, ok := activeServer(servers, last); ok {
+		return last
+	}
+	return servers[0].ID // hidden implies at least one server
 }
 
 // New reads the remembered choice. A damaged or unreadable settings file, or a
@@ -76,10 +113,8 @@ func New(cfg Config) *Shell {
 func (s *Shell) adopt(st settings.Settings) {
 	migrate(&st)
 	s.servers = cleanServers(st.Servers)
-	s.scope = ScopeLocal
-	if _, ok := activeServer(s.servers, st.ActiveScope); ok {
-		s.scope = st.ActiveScope
-	}
+	s.allowLocal = st.AllowLocalFallback
+	s.scope = resolveScope(s.servers, st.ActiveScope, st.LastServer, st.AllowLocalFallback, s.forceLocal)
 }
 
 // Info reports the current scope and servers.
@@ -93,9 +128,11 @@ func (s *Shell) infoLocked() Info {
 	servers := make([]settings.Server, len(s.servers))
 	copy(servers, s.servers)
 	return Info{
-		Scope:     s.scope,
-		Servers:   servers,
-		Suggested: settings.Server{Name: SuggestedServerName, URL: DefaultHolocronURL},
+		Scope:              s.scope,
+		Servers:            servers,
+		LocalAllowed:       localAllowed(servers, s.allowLocal, s.forceLocal),
+		AllowLocalFallback: s.allowLocal,
+		Suggested:          settings.Server{Name: SuggestedServerName, URL: DefaultHolocronURL},
 	}
 }
 
@@ -109,10 +146,17 @@ func (s *Shell) Select(scope string) (Info, error) {
 		if scope == "" {
 			scope = ScopeLocal
 		}
-		if scope != ScopeLocal {
+		if scope == ScopeLocal {
+			if !localAllowed(*servers, st.AllowLocalFallback, s.forceLocal) {
+				return &AddressError{"this computer is only a fallback while a deploy server is saved: tick " +
+					"\"Also allow deploying from this computer\" in Deploy servers first"}
+			}
+		} else {
 			if _, ok := activeServer(*servers, scope); !ok {
 				return &AddressError{"that deploy server is not saved (any more)"}
 			}
+			s.forceLocal = false // leaving this computer ends the --local run
+			st.LastServer = scope
 		}
 		st.ActiveScope = scope
 		return nil
@@ -129,7 +173,9 @@ func (s *Shell) AddServer(name, rawURL string) (Info, error) {
 		}
 		sv.ID = newID(*servers)
 		*servers = append(*servers, sv)
+		s.forceLocal = false
 		st.ActiveScope = sv.ID
+		st.LastServer = sv.ID
 		return nil
 	})
 }
@@ -169,8 +215,50 @@ func (s *Shell) RemoveServer(id string) (Info, error) {
 		if st.ActiveScope == id {
 			st.ActiveScope = ScopeLocal
 		}
+		if st.LastServer == id {
+			st.LastServer = ""
+		}
+		if len(kept) == 0 {
+			// The last server is gone: back to a standalone app. The fallback
+			// setting only ever meant something next to a server, so a server
+			// added later starts from the default (this computer hidden).
+			st.AllowLocalFallback = false
+			st.LastServer = ""
+			s.forceLocal = false
+		}
 		return nil
 	})
+}
+
+// SetLocalFallback turns the "also allow deploying from this computer
+// (fallback)" setting on or off. Turning it off while the window is on this
+// computer moves it to the last-used server.
+func (s *Shell) SetLocalFallback(allow bool) (Info, error) {
+	return s.mutate(func(st *settings.Settings, servers *[]settings.Server) error {
+		st.AllowLocalFallback = allow
+		if !allow {
+			s.forceLocal = false
+		}
+		return nil
+	})
+}
+
+// ForceLocal is the --local start option: it opens this computer for this run
+// even though a deploy server hides it, and remembers that as the choice (the
+// fallback setting itself is not changed).
+func (s *Shell) ForceLocal() (Info, error) {
+	s.mu.Lock()
+	s.forceLocal = true
+	s.mu.Unlock()
+	info, err := s.Select(ScopeLocal)
+	if err != nil {
+		// A failure to save still starts this run on this computer.
+		s.mu.Lock()
+		s.scope = ScopeLocal
+		info = s.infoLocked()
+		s.mu.Unlock()
+	}
+	return info, err
 }
 
 // mutate applies one change to the persisted settings: it re-reads the file (so

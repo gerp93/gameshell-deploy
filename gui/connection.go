@@ -7,7 +7,8 @@ package main
 //
 // The window always shows the bundled UI. Its header has the scope bar
 // ([ This computer | server | … ], frontend/src/connectionSwitcher.ts), the same
-// component in the same place in every scope. On this computer, the rest of the
+// component in the same place in every scope. While a deploy server is saved,
+// "This computer" is left out of it unless the fallback setting is on. On this computer, the rest of the
 // page is the deploy tool. For a deploy server the rest of the page is the
 // server's own web UI in a frame (frontend/src/remoteApp.ts), so the bar belongs
 // to this app and nothing is injected into the server's page. The frame has no
@@ -74,10 +75,17 @@ func (a *App) UpdateServer(id, name, rawURL string) (connection.Info, error) {
 	return a.changed(a.shell.UpdateServer(id, name, rawURL))
 }
 
-// RemoveServer forgets a saved server; if it was active the scope becomes this
-// computer.
+// RemoveServer forgets a saved server; if it was active the window moves to
+// another saved server, or to this computer when none is left.
 func (a *App) RemoveServer(id string) (connection.Info, error) {
 	return a.changed(a.shell.RemoveServer(id))
+}
+
+// SetLocalFallback turns the "also allow deploying from this computer (fallback)"
+// setting on or off. It only changes what the scope bar offers; the window moves
+// when the bundled UI selects a scope afterwards.
+func (a *App) SetLocalFallback(allow bool) (connection.Info, error) {
+	return a.changed(a.shell.SetLocalFallback(allow))
 }
 
 // CheckServer asks whether the saved server id answers and allows the window to
@@ -104,9 +112,19 @@ func (a *App) appMenu() *menu.Menu {
 	info := a.shell.Info()
 	m := menu.NewMenu()
 	conn := m.AddSubmenu("Deploy server")
-	conn.AddRadio(connection.LocalName, info.Local(), homeShortcut(), func(*menu.CallbackData) {
-		a.switchTo(connection.ScopeLocal)
-	})
+	if info.LocalAllowed {
+		conn.AddRadio(connection.LocalName, info.Local(), homeShortcut(), func(*menu.CallbackData) {
+			a.switchTo(connection.ScopeLocal)
+		})
+	} else {
+		// This computer is hidden while a deploy server is saved; the same
+		// shortcut offers it as a fallback, so a server that is down never locks
+		// the user out (the choice is asked for in a native dialog, which does not
+		// depend on the page).
+		conn.AddText("Use this computer as fallback…", homeShortcut(), func(*menu.CallbackData) {
+			a.offerFallback()
+		})
+	}
 	for _, sv := range info.Servers {
 		id := sv.ID
 		conn.AddRadio(menuLabel(sv.Name), info.Scope == id, nil, func(*menu.CallbackData) {
@@ -122,11 +140,11 @@ func (a *App) appMenu() *menu.Menu {
 		runtime.WindowReloadApp(a.ctx)
 	})
 	help := m.AddSubmenu("Help")
-	help.AddText("Getting back to this computer…", nil, func(*menu.CallbackData) {
+	help.AddText("Getting back…", nil, func(*menu.CallbackData) {
 		_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
 			Type:    runtime.InfoDialog,
 			Title:   "gameshell-deploy",
-			Message: connection.BackHelp,
+			Message: connection.BackHelp(a.shell.Info()),
 		})
 	})
 	return m
@@ -140,14 +158,40 @@ func (a *App) refreshTitle() {
 
 func (a *App) switchTo(scope string) {
 	if _, err := a.changed(a.shell.Select(scope)); err != nil {
-		_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
-			Type:    runtime.ErrorDialog,
-			Title:   "gameshell-deploy",
-			Message: "Could not remember the connection choice: " + err.Error(),
-		})
+		a.fallbackError(err)
 		return
 	}
 	runtime.WindowReloadApp(a.ctx)
+}
+
+// offerFallback asks, in a native dialog, whether to use this computer as the
+// fallback (turning the setting on) and, when confirmed, opens this computer.
+func (a *App) offerFallback() {
+	const yes = "Use this computer"
+	choice, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
+		Type:          runtime.QuestionDialog,
+		Title:         "gameshell-deploy",
+		Message:       "Use this computer as a fallback?\n\nThe deploy server is the main place to deploy. Deploying from this computer uses the settings and backups saved on this computer, so they must match the deploy server's (for example synced with File Shuttle). This turns on \"" + connection.FallbackLabel + "\" in Deploy servers.",
+		Buttons:       []string{yes, "Cancel"},
+		DefaultButton: "Cancel",
+		CancelButton:  "Cancel",
+	})
+	if err != nil || choice != yes {
+		return
+	}
+	if _, err := a.changed(a.shell.SetLocalFallback(true)); err != nil {
+		a.fallbackError(err)
+		return
+	}
+	a.switchTo(connection.ScopeLocal)
+}
+
+func (a *App) fallbackError(err error) {
+	_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
+		Type:    runtime.ErrorDialog,
+		Title:   "gameshell-deploy",
+		Message: "Could not remember the connection choice: " + err.Error(),
+	})
 }
 
 // domReady runs after every page load in the window: it names the scope in the

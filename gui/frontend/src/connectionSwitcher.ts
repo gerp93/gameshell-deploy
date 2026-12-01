@@ -5,15 +5,22 @@ import {
   onManageServers,
   removeServer,
   selectScope,
+  setLocalFallback,
   updateServer,
   type ConnectionInfo,
   type SavedServer,
 } from "./api";
+import { FALLBACK_LABEL, FALLBACK_NOTE } from "./localFallback";
 
 // The scope switcher in the header: [ This computer | Server A | Server B ].
 //
-// The app works fully on its own: "This computer" is the default scope and is
-// always the one this (bundled) page shows. Each saved server is another scope:
+// The app works fully on its own: with no deploy server saved, "This computer" is
+// the only scope. Once a deploy server is saved the server is the main place to
+// deploy and "This computer" is only a fallback: it is left out of the bar (and
+// the app opens on the last-used server) unless "Also allow deploying from this
+// computer (fallback)" is ticked in the Deploy servers dialog, or this run was
+// started with --local. Go decides that (ConnectionInfo.localAllowed); this file
+// only draws it. Each saved server is a scope:
 // choosing it makes the window show that server's own gameshell-deploy web UI
 // (for example one on a home server over Tailscale). Nothing is saved or
 // contacted until the user adds a server or picks one; the choice is remembered
@@ -44,7 +51,13 @@ export function createConnectionSwitcher(): HTMLElement {
   const wrap = el("span", "scope-switcher desktop-only");
   if (IS_WEB) return wrap;
 
-  let info: ConnectionInfo = { scope: "local", servers: [], suggested: { id: "", name: "", url: "" } };
+  let info: ConnectionInfo = {
+    scope: "local",
+    servers: [],
+    localAllowed: true,
+    allowLocalFallback: false,
+    suggested: { id: "", name: "", url: "" },
+  };
 
   const group = el("div", "scope-seg");
   group.setAttribute("role", "group");
@@ -85,7 +98,7 @@ export function createConnectionSwitcher(): HTMLElement {
       b.onclick = onclick;
       group.appendChild(b);
     };
-    segment("This computer", info.scope === "local", () => switchTo("local"));
+    if (info.localAllowed) segment("This computer", info.scope === "local", () => switchTo("local"));
     for (const sv of info.servers) segment(sv.name, info.scope === sv.id, () => switchTo(sv.id));
     if (info.servers.length === 0) segment("Add deploy server…", false, () => openEdit(null), " add");
 
@@ -95,7 +108,7 @@ export function createConnectionSwitcher(): HTMLElement {
       o.value = value;
       select.appendChild(o);
     };
-    option("local", "This computer");
+    if (info.localAllowed) option("local", "This computer");
     for (const sv of info.servers) option(sv.id, sv.name);
     option(ADD_VALUE, "Add deploy server…");
     if (info.servers.length > 0) option(MANAGE_VALUE, "Manage deploy servers…");
@@ -125,11 +138,23 @@ export function createConnectionSwitcher(): HTMLElement {
       el(
         "p",
         undefined,
-        "gameshell-deploy works on its own, on this computer. A deploy server is a machine that runs gameshell-deploy's web UI " +
-          "and the deploy scripts for you (for example a home server reached over Tailscale). It is not necessarily where your " +
-          "games run. Save one here and switch to it from the header. Nothing is contacted until you pick a deploy server.",
+        "gameshell-deploy works on its own, on this computer, until you save a deploy server. A deploy server is a machine that " +
+          "runs gameshell-deploy's web UI and the deploy scripts for you (for example a home server reached over Tailscale). It " +
+          "is not necessarily where your games run. Save one here and switch to it from the header. Nothing is contacted until " +
+          "you pick a deploy server.",
       ),
     );
+
+    if (info.servers.length > 0) {
+      form.appendChild(
+        el(
+          "p",
+          undefined,
+          "While a deploy server is saved, it is the main place to deploy and this app opens on it (the last one you used). " +
+            "This computer is hidden unless you allow it below. Removing the last deploy server brings this computer back on its own.",
+        ),
+      );
+    }
 
     const list = el("ul", "server-list");
     if (info.servers.length === 0) list.appendChild(el("li", "dim", "No deploy servers saved."));
@@ -161,8 +186,11 @@ export function createConnectionSwitcher(): HTMLElement {
         window.clearTimeout(armed);
         void removeServer(sv.id)
           .then((next) => {
+            const was = info.scope;
             info = next;
-            render();
+            // Removing the shown server moves the window to another scope.
+            if (next.scope !== was) window.location.assign("/");
+            else render();
           })
           .catch((err) => window.alert(String(err?.message ?? err)));
       };
@@ -171,6 +199,37 @@ export function createConnectionSwitcher(): HTMLElement {
       list.appendChild(li);
     }
     form.appendChild(list);
+
+    if (info.servers.length > 0) {
+      const box = el("div", "fallback-box");
+      const label = el("label", "fallback-check");
+      const check = el("input");
+      check.type = "checkbox";
+      check.checked = info.allowLocalFallback;
+      label.append(check, document.createTextNode(` ${FALLBACK_LABEL}`));
+      const note = el("p", "dim", FALLBACK_NOTE);
+      const status = el("p", "connection-error");
+      status.setAttribute("role", "alert");
+      check.onchange = () => {
+        status.textContent = "";
+        check.disabled = true;
+        const was = info.scope;
+        void setLocalFallback(check.checked)
+          .then((next) => {
+            info = next;
+            // Turning it off while on this computer moves the window to a server.
+            if (next.scope !== was) window.location.assign("/");
+            else render();
+          })
+          .catch((err) => {
+            check.checked = info.allowLocalFallback;
+            check.disabled = false;
+            status.textContent = String(err?.message ?? err);
+          });
+      };
+      box.append(label, note, status);
+      form.appendChild(box);
+    }
 
     const actions = el("div", "connection-actions");
     const add = el("button", "secondary", "Add deploy server…");
@@ -203,7 +262,8 @@ export function createConnectionSwitcher(): HTMLElement {
           undefined,
           "A deploy server is a machine that runs gameshell-deploy's web UI and the deploy scripts for you (for example a home " +
             "server reached over Tailscale). It is not necessarily where your games run. Only the page itself is loaded here; " +
-            "nothing is stored or sent, and the deploy server checks who you are on its own. Nothing is saved until you add it.",
+            "nothing is stored or sent, and the deploy server checks who you are on its own. Nothing is saved until you add it. " +
+            "Once one is saved, it becomes the main place to deploy and this computer is hidden unless you allow it as a fallback.",
         ),
       );
     }
