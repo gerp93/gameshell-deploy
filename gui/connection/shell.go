@@ -12,15 +12,25 @@ import (
 
 // Prefix of the few paths the desktop shell answers itself, on the app's own
 // origin, ahead of the bundled UI. The connecting page uses them; so does the
-// link guard injected into the Holocron page.
+// link guard and scope switcher injected into a server's page.
 const apiPrefix = "/__holocron/"
 
-// Info is what the frontend and the menu need to know.
+// Info is what the frontend, the menu and the injected pages need to know.
 type Info struct {
-	Mode        string `json:"mode"`
-	HolocronURL string `json:"holocronURL"`
-	DefaultURL  string `json:"defaultURL"`
+	// Scope is ScopeLocal ("local") or the ID of the active saved server.
+	Scope string `json:"scope"`
+	// Servers are the saved servers, in the order they were added. Never nil.
+	Servers []settings.Server `json:"servers"`
+	// Suggested is the maintainer's server, offered (and clearable) in the Add
+	// server dialog. It is not saved and never contacted unless added.
+	Suggested settings.Server `json:"suggested"`
 }
+
+// Active is the saved server the window is set to show, if it shows one.
+func (i Info) Active() (settings.Server, bool) { return activeServer(i.Servers, i.Scope) }
+
+// Local reports whether the window runs on this computer.
+func (i Info) Local() bool { return i.Scope == ScopeLocal }
 
 // Config wires a Shell to its surroundings. Everything but OpenExternal has a
 // working default; tests replace them.
@@ -30,27 +40,31 @@ type Config struct {
 	AppBase string
 	// OpenExternal hands an http(s) address to the default browser.
 	OpenExternal func(rawURL string)
-	// Probe checks the Holocron is reachable. Default: the package's Probe.
+	// OnChange is called after the scope or the saved servers change through the
+	// shell's own endpoints (the injected switcher, the connecting page), so the
+	// native menu can be rebuilt. The bound methods rebuild it themselves.
+	OnChange func()
+	// Probe checks a server is reachable. Default: the package's Probe.
 	Probe func(ctx context.Context, rawURL string) error
 	// Load and Save read and write the persisted settings. Default: package settings.
 	Load func() (settings.Settings, error)
 	Save func(settings.Settings) error
 }
 
-// Shell holds the current connection choice and serves the desktop-only
+// Shell holds the current scope and saved servers and serves the desktop-only
 // endpoints. It is safe for concurrent use.
 type Shell struct {
 	cfg Config
 
 	mu           sync.Mutex
-	mode         string
-	holocronURL  string
-	remoteActive bool // the window was sent to the Holocron and not yet brought back
+	scope        string
+	servers      []settings.Server
+	remoteActive bool // the window was sent to a server and not yet brought back
 }
 
 // New reads the remembered choice. A damaged or unreadable settings file, or a
-// stored address that no longer parses, falls back to this computer / the
-// default address instead of stopping the app from starting.
+// stored server that no longer parses, falls back to this computer instead of
+// stopping the app from starting.
 func New(cfg Config) *Shell {
 	if cfg.Probe == nil {
 		cfg.Probe = Probe
@@ -64,70 +78,150 @@ func New(cfg Config) *Shell {
 	if cfg.OpenExternal == nil {
 		cfg.OpenExternal = func(string) {}
 	}
-	s := &Shell{cfg: cfg, mode: ModeLocal, holocronURL: DefaultHolocronURL}
+	if cfg.OnChange == nil {
+		cfg.OnChange = func() {}
+	}
+	s := &Shell{cfg: cfg, scope: ScopeLocal, servers: []settings.Server{}}
 	if st, err := cfg.Load(); err == nil {
-		s.mode = NormalizeMode(st.Connection)
-		if u, err := NormalizeURL(st.HolocronURL); err == nil {
-			s.holocronURL = u
-		}
+		s.adopt(st)
 	}
 	return s
 }
 
-// Info reports the current choice.
+// adopt takes the scope and servers from a settings value (migrating the
+// single-server setting of v0.1.37 first). The caller holds no lock only in New.
+func (s *Shell) adopt(st settings.Settings) {
+	migrate(&st)
+	s.servers = cleanServers(st.Servers)
+	s.scope = ScopeLocal
+	if _, ok := activeServer(s.servers, st.ActiveScope); ok {
+		s.scope = st.ActiveScope
+	}
+}
+
+// Info reports the current scope and servers.
 func (s *Shell) Info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.infoLocked()
 }
 
-// Mode is the current mode.
-func (s *Shell) Mode() string { return s.Info().Mode }
-
-// Set switches mode and, when rawURL is not empty, the Holocron address, and
-// remembers them. The other settings in the file are left as they are. With no
-// address entered, the Holocron mode uses the last entered one, else
-// DefaultHolocronURL.
-func (s *Shell) Set(mode, rawURL string) (Info, error) {
-	mode = NormalizeMode(mode)
-	newURL := ""
-	if rawURL != "" {
-		u, err := NormalizeURL(rawURL)
-		if err != nil {
-			return s.Info(), err
-		}
-		newURL = u
+func (s *Shell) infoLocked() Info {
+	servers := make([]settings.Server, len(s.servers))
+	copy(servers, s.servers)
+	return Info{
+		Scope:     s.scope,
+		Servers:   servers,
+		Suggested: settings.Server{Name: SuggestedServerName, URL: DefaultHolocronURL},
 	}
+}
+
+// Scope is the active scope: ScopeLocal or a server ID.
+func (s *Shell) Scope() string { return s.Info().Scope }
+
+// Select makes scope the active one: ScopeLocal or the ID of a saved server.
+// It remembers the choice; nothing is contacted until the window loads "/".
+func (s *Shell) Select(scope string) (Info, error) {
+	return s.mutate(func(st *settings.Settings, servers *[]settings.Server) error {
+		if scope == "" {
+			scope = ScopeLocal
+		}
+		if scope != ScopeLocal {
+			if _, ok := activeServer(*servers, scope); !ok {
+				return &AddressError{"that server is not saved (any more)"}
+			}
+		}
+		st.ActiveScope = scope
+		return nil
+	})
+}
+
+// AddServer saves a new server and makes it the active scope. An empty name
+// becomes the address's host name.
+func (s *Shell) AddServer(name, rawURL string) (Info, error) {
+	return s.mutate(func(st *settings.Settings, servers *[]settings.Server) error {
+		sv, err := checkServer(*servers, "", name, rawURL)
+		if err != nil {
+			return err
+		}
+		sv.ID = newID(*servers)
+		*servers = append(*servers, sv)
+		st.ActiveScope = sv.ID
+		return nil
+	})
+}
+
+// UpdateServer renames a saved server and/or changes its address.
+func (s *Shell) UpdateServer(id, name, rawURL string) (Info, error) {
+	return s.mutate(func(st *settings.Settings, servers *[]settings.Server) error {
+		for i, old := range *servers {
+			if old.ID != id {
+				continue
+			}
+			sv, err := checkServer(*servers, id, name, rawURL)
+			if err != nil {
+				return err
+			}
+			(*servers)[i] = sv
+			return nil
+		}
+		return &AddressError{"that server is not saved (any more)"}
+	})
+}
+
+// RemoveServer forgets a saved server. When it was the active scope the window
+// goes back to this computer.
+func (s *Shell) RemoveServer(id string) (Info, error) {
+	return s.mutate(func(st *settings.Settings, servers *[]settings.Server) error {
+		kept := (*servers)[:0:0]
+		for _, sv := range *servers {
+			if sv.ID != id {
+				kept = append(kept, sv)
+			}
+		}
+		if len(kept) == len(*servers) {
+			return &AddressError{"that server is not saved (any more)"}
+		}
+		*servers = kept
+		if st.ActiveScope == id {
+			st.ActiveScope = ScopeLocal
+		}
+		return nil
+	})
+}
+
+// mutate applies one change to the persisted settings: it re-reads the file (so
+// the other settings in it survive and the single-server setting is migrated),
+// lets fn change the server list and active scope, saves, and only then updates
+// what the shell holds in memory, so a failed save changes nothing.
+func (s *Shell) mutate(fn func(st *settings.Settings, servers *[]settings.Server) error) (Info, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.cfg.Load()
 	if err != nil {
 		return s.infoLocked(), err
 	}
-	// Only an address the user entered is written down: someone who never uses
-	// the Holocron never gets one in their settings file.
-	st.Connection = mode
-	if newURL != "" {
-		st.HolocronURL = newURL
+	migrate(&st)
+	servers := cleanServers(st.Servers)
+	if err := fn(&st, &servers); err != nil {
+		return s.infoLocked(), err
+	}
+	st.Servers = servers
+	if len(st.Servers) == 0 {
+		st.Servers = nil
+	}
+	if st.ActiveScope == ScopeLocal {
+		st.ActiveScope = ""
 	}
 	if err := s.cfg.Save(st); err != nil {
 		return s.infoLocked(), err
 	}
-	s.mode = mode
-	if newURL != "" {
-		s.holocronURL = newURL
-	}
-	if mode != ModeHolocron {
-		s.remoteActive = false
-	}
+	s.adopt(st)
+	s.remoteActive = false
 	return s.infoLocked(), nil
 }
 
-func (s *Shell) infoLocked() Info {
-	return Info{Mode: s.mode, HolocronURL: s.holocronURL, DefaultURL: DefaultHolocronURL}
-}
-
-// RemoteActive reports whether the window is currently on the Holocron's own page.
+// RemoteActive reports whether the window is currently on a server's own page.
 func (s *Shell) RemoteActive() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,24 +234,26 @@ func (s *Shell) setRemote(active bool) {
 	s.mu.Unlock()
 }
 
-// CheckRemote re-probes the Holocron when the window is on its page. A failure
-// means the page the window landed on is the browser's error page; the caller
-// sends the window back to the app, which shows the retrying page. It reports
-// whether that is needed.
+// CheckRemote re-probes the active server when the window is on its page. A
+// failure means the page the window landed on is the browser's error page; the
+// caller sends the window back to the app, which shows the retrying page. It
+// reports whether that is needed.
 func (s *Shell) CheckRemote(ctx context.Context) (needsFallback bool) {
 	info := s.Info()
-	if info.Mode != ModeHolocron || !s.RemoteActive() {
+	sv, ok := info.Active()
+	if !ok || !s.RemoteActive() {
 		return false
 	}
-	if err := s.cfg.Probe(ctx, info.HolocronURL); err != nil {
+	if err := s.cfg.Probe(ctx, sv.URL); err != nil {
 		s.setRemote(false)
 		return true
 	}
 	return false
 }
 
-// Middleware answers the shell's own paths and, in Holocron mode, puts the
-// connecting page in place of the bundled UI. Everything else is the bundled UI.
+// Middleware answers the shell's own paths and, while a server is the active
+// scope, puts the connecting page in place of the bundled UI. Everything else is
+// the bundled UI.
 func (s *Shell) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
@@ -165,14 +261,13 @@ func (s *Shell) Middleware(next http.Handler) http.Handler {
 		case len(path) >= len(apiPrefix) && path[:len(apiPrefix)] == apiPrefix:
 			s.serveAPI(w, r, path[len(apiPrefix):])
 		case path == "/" || path == "/index.html":
-			// The start page differs by mode and the mode changes while the app
+			// The start page differs by scope and the scope changes while the app
 			// runs, so it must never be served from the webview's cache.
 			w.Header().Set("Cache-Control", "no-store")
-			if s.Mode() == ModeHolocron {
+			if info := s.Info(); !info.Local() {
 				s.setRemote(false)
-				info := s.Info()
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_, _ = w.Write([]byte(ConnectingPage(info.HolocronURL, info.DefaultURL)))
+				_, _ = w.Write([]byte(ConnectingPage(info)))
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -189,35 +284,55 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// fail answers a change that did not go through: 400 for something the user has
+// to fix (a bad address or name), 500 when the settings could not be saved.
+func fail(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	var addrErr *AddressError
+	if errors.As(err, &addrErr) {
+		status = http.StatusBadRequest
+	}
+	writeJSON(w, status, map[string]any{"error": err.Error()})
+}
+
 func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 	switch name {
-	case "probe": // the connecting page asks whether the Holocron answers yet
+	case "probe": // the connecting page asks whether the active server answers yet
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
 		}
-		info := s.Info()
-		if info.Mode != ModeHolocron {
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not in Holocron mode"})
+		sv, ok := s.Info().Active()
+		if !ok {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not connected to a server"})
 			return
 		}
-		if err := s.cfg.Probe(r.Context(), info.HolocronURL); err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "url": info.HolocronURL})
+		if err := s.cfg.Probe(r.Context(), sv.URL); err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "url": sv.URL})
 			return
 		}
 		s.setRemote(true)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": info.HolocronURL})
-	case "local": // "use this computer" button on the connecting page
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": sv.URL})
+	case "scope": // the connecting page's "switch to" buttons
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
 		}
-		if _, err := s.Set(ModeLocal, ""); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		var body struct {
+			Scope string `json:"scope"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	case "url": // "change address" on the connecting page
+		info, err := s.Select(body.Scope)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		s.cfg.OnChange()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "scope": info.Scope})
+	case "url": // "change address" on the connecting page: the active server's address
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
@@ -229,18 +344,36 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request"})
 			return
 		}
-		info, err := s.Set(ModeHolocron, body.URL)
-		if err != nil {
-			status := http.StatusInternalServerError
-			var addrErr *AddressError
-			if errors.As(err, &addrErr) {
-				status = http.StatusBadRequest
-			}
-			writeJSON(w, status, map[string]any{"error": err.Error()})
+		sv, ok := s.Info().Active()
+		if !ok {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "not connected to a server"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": info.HolocronURL})
-	case "open": // the link guard sends links that leave the Holocron to the default browser
+		info, err := s.UpdateServer(sv.ID, sv.Name, body.URL)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		s.cfg.OnChange()
+		updated, _ := info.Active()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": updated.URL})
+	case "switch": // the switcher injected into a server's page navigates the window here
+		// A page the server serves can only change the scope while the window
+		// really is on a server's page, and only to a scope that exists. Either
+		// way the window ends up on the start page, which shows whatever scope is
+		// active (so a refused or stale request just brings the window home).
+		w.Header().Set("Cache-Control", "no-store")
+		dest := "/"
+		if s.RemoteActive() {
+			if _, err := s.Select(r.URL.Query().Get("s")); err == nil {
+				s.cfg.OnChange()
+				if r.URL.Query().Get("manage") == "1" {
+					dest = "/#manage-servers"
+				}
+			}
+		}
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+	case "open": // the link guard sends links that leave the server to the default browser
 		target := r.URL.Query().Get("u")
 		if !s.RemoteActive() || !IsWebURL(target) {
 			http.Error(w, "not allowed", http.StatusForbidden)
@@ -254,8 +387,8 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 	}
 }
 
-// GuardScript is the script to run in the Holocron's page once it has loaded
-// (see the package-level GuardScript), for the current address.
+// GuardScript is the script to run in the active server's page once it has
+// loaded (see the package-level GuardScript).
 func (s *Shell) GuardScript() string {
-	return GuardScript(s.Info().HolocronURL, s.cfg.AppBase)
+	return GuardScript(s.Info(), s.cfg.AppBase)
 }

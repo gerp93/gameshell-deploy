@@ -6,9 +6,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gameshell-deploy-gui/settings"
 )
 
 func TestNormalizeMode(t *testing.T) {
@@ -132,29 +137,86 @@ func TestProbeTimeout(t *testing.T) {
 	}
 }
 
+// escLT is prefix followed by how encoding/json writes "<b>" inside a script:
+// a backslash-u escape for "<", never the markup itself.
+func escLT(prefix string) string { return prefix + "\\" + "u003cb" + "\\" + "u003e" }
+
+func testInfo() Info {
+	return Info{
+		Scope: "s1",
+		Servers: []settings.Server{
+			{ID: "s1", Name: `Home <b>"lab"</b> & co`, URL: "https://home.example.ts.net:8101"},
+			{ID: "s2", Name: "Work", URL: "https://work.example"},
+		},
+	}
+}
+
 func TestConnectingPage(t *testing.T) {
-	page := ConnectingPage(`https://h.example:8101/"><script>x</script>`, DefaultHolocronURL)
+	page := ConnectingPage(testInfo())
 	if strings.Contains(page, "{{") {
 		t.Error("unreplaced placeholder in the page")
 	}
-	if strings.Contains(page, `"><script>x</script>`) {
-		t.Error("address was not escaped")
+	// The user's own text (a server name) is data in a JSON literal: it never
+	// appears as markup, and the page puts it on screen with textContent.
+	if strings.Contains(page, "<b>") || strings.Contains(page, `"lab"</b>`) {
+		t.Error("a server name was not escaped")
 	}
-	for _, want := range []string{"Can't reach the Holocron", "every 15 seconds", "Use this computer instead", `post("probe")`, "var SECS=15;"} {
+	for _, want := range []string{
+		escLT(`"name":"Home `), `"url":"https://home.example.ts.net:8101"`, `"secs":15`,
+		"Can't reach ", "Connecting to ", `post("probe")`, `post("scope",`, `post("url",`,
+		`"id":"local","name":"This computer"`, `"id":"s2","name":"Work","active":false`,
+	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
+	if strings.Contains(page, "Holocron") {
+		t.Error("the connecting page must not mention Holocron")
+	}
 }
 
 func TestGuardScript(t *testing.T) {
-	js := GuardScript("https://holocron.example.ts.net:8101", "http://wails.localhost")
+	js := GuardScript(testInfo(), "http://wails.localhost")
 	if strings.Contains(js, "{{") {
 		t.Error("unreplaced placeholder in the script")
 	}
-	for _, want := range []string{`"https://holocron.example.ts.net:8101"`, `"http://wails.localhost"`, "/__holocron/open?u="} {
+	for _, want := range []string{
+		`"https://home.example.ts.net:8101"`, `"http://wails.localhost"`, "/__holocron/",
+		`"open?u="`, "api+\"switch?s=\"", "&manage=1",
+		`{"id":"local","name":"This computer","active":false}`, escLT(`{"id":"s1","name":"Home `), `{"id":"s2","name":"Work","active":false}`,
+		"location.origin!==remote", "attachShadow", "Manage servers", "Minimize", "data-gsd-switch",
+	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("script lacks %q", want)
+		}
+	}
+	if strings.Contains(js, "<b>") || strings.Contains(js, "Holocron") {
+		t.Error("script must carry names as data only and not mention Holocron")
+	}
+}
+
+// The injected script is real JavaScript, so a typo in it would only show up in
+// the app. Where node is on the PATH (CI has it), have it parse the script and
+// the connecting page's script.
+func TestInjectedScriptsParse(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	page := ConnectingPage(testInfo())
+	start := strings.Index(page, "<script>") + len("<script>")
+	end := strings.Index(page, "</script>")
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"guard.js": GuardScript(testInfo(), "http://wails.localhost"),
+		"page.js":  page[start:end],
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(node, "--check", file).CombinedOutput(); err != nil {
+			t.Errorf("%s does not parse: %v\n%s", name, err, out)
 		}
 	}
 }

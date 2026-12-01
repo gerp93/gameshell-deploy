@@ -156,48 +156,78 @@ and the tag and header turn red with "over your Nh limit" once it has been up
 longer. It is a reminder only — the GUI never tears anything down, and it can
 only nudge you while it is open.
 
-## Running on its own, or showing a Holocron
+## Running on its own, or showing a server's web UI
 
 The desktop app works completely on its own, and that is how it starts: it runs
 the deploy scripts on this computer and deploys to DigitalOcean, or to any server
 you configure (see the home-server target in [../README.md](../README.md)). No
-Holocron, no Tailscale and no web service are involved, and **nothing is
-contacted or stored for a Holocron until you ask for it**. A fresh install, and
+server, no Tailscale and no web service are involved, and **nothing is
+contacted or stored for a server until you ask for it**. A fresh install, and
 every install from before this option existed, stays on "this computer".
 
 Optionally the same window can instead show the web UI of a gameshell-deploy
 server (see "Web mode" below), for example one on a home server reached over
-Tailscale. This is the way File Shuttle's desktop app can show its hub's page:
+Tailscale. You can save any number of servers and switch between them and this
+computer, a bit like choosing a scope. This is the way File Shuttle's desktop app
+can show its hub's page:
 
-- **Choosing it.** Click **Use a Holocron…** in the header, or pick
-  **Connection → Holocron web UI** in the menu bar. The dialog asks for the web
-  UI's address (pre-filled with the maintainer's, `https://holocron.taila417da.ts.net:8101`,
-  which only works on his tailnet: clear or replace it; Clear empties the field
-  and Connect stays off until there is an address). The choice and an address you
-  entered are remembered in `settings.json` (`connection`, `holocronURL`; never
-  anything secret), so the next launch opens the same way.
-- **Coming back.** **Connection → This computer** in the menu bar. The menu bar
-  is part of the app, not of the page, so it works from the Holocron's page too;
-  **Connection → Reload / reconnect** (Ctrl+R) retries.
-- **What the window does.** It checks that the server answers (a plain GET, no
-  cookies or credentials), then navigates the window to its page. The page is the
-  server's own and gets none of this app's Go methods (Wails drops bridge
+- **The scope switcher.** The header always shows where the app is running, as
+  a segmented switch: **[ This computer | Server A | Server B ]**, the current one
+  highlighted. Click a segment to switch; the choice is remembered, so the next
+  launch opens the same way. With no server saved there is just **This computer**
+  and an **Add server…** segment. With many servers (more than three) or a narrow
+  window the same choices are a drop-down, ending in **Add server…** and
+  **Manage servers…**. A gear button next to the switch opens the same list.
+- **Adding a server.** **Add server…** asks for a name and the web UI's address
+  and connects at once. The name is optional: it defaults to the address's host
+  name. The first time, the dialog is pre-filled with the maintainer's example
+  (name `Holocron`, address `https://holocron.taila417da.ts.net:8101`), which only
+  works on his tailnet: **Clear** empties both fields, and **Add and connect**
+  stays off until there is an address. Names are unique (ignoring case) and can't
+  be "This computer"; an address can only be saved once.
+- **Managing servers.** **Manage servers…** (gear, drop-down, or **Connection →
+  Manage servers…** in the menu bar) lists the saved servers with **Edit…** (name
+  and address) and **Remove** (asks twice). Removing the server the window was
+  set to brings it back to this computer.
+- **What is stored.** Only what you add: `settings.json` gets a `servers` list
+  (each with a stable `id`, a `name` and a `url`) and `activeScope` (`local`, or a
+  server's id), never anything secret. A fresh install has neither and stays on
+  "this computer"; nothing is stored or contacted until you add a server, and no
+  server is contacted until you pick it. An existing file from v0.1.37 (which had
+  one server, `connection` and `holocronURL`) is converted on the first change:
+  that address becomes a saved server named after its host, selected if the
+  window was connected to it.
+- **Moving around.** While a server is shown the window is the server's own
+  page, so two things lead back. The menu bar has **Connection** with **This
+  computer** and every saved server (the current one checked), **Manage
+  servers…** and **Reload / reconnect** (Ctrl+R). And a small floating switch is
+  added to the server's page, top right: one pill with the server's name that
+  opens the same list (**This computer**, the servers, **Manage servers…**) and
+  can be minimised to a tiny tab (remembered per server). It works without any
+  bridge to this app: choosing an entry navigates the window to the app's own
+  `/__holocron/switch` address, which changes the scope and shows the start page.
+- **What the window does.** It checks that the chosen server answers (a plain
+  GET, no cookies or credentials), then navigates the window to its page. The page
+  is the server's own and gets none of this app's Go methods (Wails drops bridge
   messages from any origin but the app's own, and the page does not even get
   `window.go`). The server decides who may use it, from the Tailscale identity.
   Same-origin links stay in the window; any other http(s) link or `window.open`
   goes to the default browser.
 - **When the server cannot be reached** the window shows a local page, "Can't
-  reach the Holocron", that tries again every 15 seconds, has **Try again now**,
-  **Use this computer instead**, and a field to correct the address. It never
-  shows a copy of the Holocron's screens. If the server goes away after the page
-  loaded and a later page load fails, the window goes back to that page instead
-  of staying on the browser's error page.
+  reach <the server's name>", that tries again every 15 seconds, has **Try again
+  now**, buttons to switch to **This computer** or any other saved server, and a
+  field to correct the address. It never shows a copy of the server's screens. If
+  the server goes away after the page loaded and a later page load fails, the
+  window goes back to that page instead of staying on the browser's error page.
 
-How it works: `connection/` (no Wails, tested in CI) holds the settings, the
-address rules, the reachability check, the connecting page and the endpoints
-under `/__holocron/`; `main.go` puts its middleware in front of the bundled UI
-(so in Holocron mode `/` is the connecting page, not the UI), and `connection.go`
-has the menu, the bound `GetConnection`/`SetConnection` and the post-load check.
+How it works: `connection/` (no Wails, tested in CI) holds the server list and its
+rules (`servers.go`), the active scope and its settings, the address rules, the
+reachability check, the connecting page, the injected link guard and switcher
+(`page.go`) and the endpoints under `/__holocron/` (`shell.go`); `main.go` puts
+its middleware in front of the bundled UI (so while a server is the scope `/` is
+the connecting page, not the UI), and `connection.go` has the menu, the bound
+`GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/`RemoveServer` and the
+post-load check. The header switcher is `frontend/src/connectionSwitcher.ts`.
 Navigating the webview to the server's origin, rather than driving the bundled
 UI's HTTP mode (`frontend/src/api.ts`) against it, is deliberate: a bundled page
 calling another origin would need CORS and credentials on the server, and the
@@ -205,7 +235,6 @@ server's own page is what is tested and released with it. Wails 2 has no
 navigation or new-window hook, so the link rule is a small script injected into
 the server's page that asks the shell to open outside links (only while the
 window is on the server's page, only http(s)).
-
 ## Web mode (headless, for a server)
 
 The same app also runs with no display, as a small web server you open in a
@@ -361,10 +390,10 @@ build time, `CheckForUpdate` will always report "up to date."
   (pinned ops dir, checked game names, secrets from the environment only).
 - `web/` + `cmd/web/` — the headless web server (see "Web mode" above);
   `frontend/embed.go` embeds the built frontend into it.
-- `connection/` — "this computer" or "show a Holocron's web UI": the mode and
+- `connection/` — "this computer" or "show a server's web UI": the mode and
   address in `settings.json`, the reachability check, the connecting /
   unreachable page and the shell's `/__holocron/` endpoints (wired to Wails in
-  `connection.go`; see "Running on its own, or showing a Holocron" above).
+  `connection.go`; see "Running on its own, or showing a server's web UI" above).
 - `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).
