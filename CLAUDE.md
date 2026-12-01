@@ -23,6 +23,10 @@ Go/Wails conventions rather than the bash conventions below. It only adds
 non-interactive flags to `create.sh`/`delete.sh`/`redeploy.sh` (see their headers; `redeploy.sh --check` is the query-only mode the GUI uses to nudge the operator when the branch has undeployed code, parsed from its `REDEPLOY_CHECK` lines); it never
 hardcodes game-specific values, and it drives the scripts the same way the CLI
 does — by app name, reading/writing `games/APP_NAME/deploy.conf`.
+The desktop app is standalone by default; showing a Holocron's web UI in its
+window is an optional extra (`gui/connection/`, see gui/README.md). Keep it that
+way: nothing may contact or require a Holocron, Tailscale or any server until the
+user switches to it, and the Holocron address stays user-editable.
 
 `gui/` also holds a **headless web mode** (`gui/cmd/web`, `gui/web`, with the
 shared logic in `gui/backend`): the same frontend and backend served over HTTP

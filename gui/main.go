@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"gameshell-deploy-gui/backend"
+	"gameshell-deploy-gui/connection"
 )
 
 //go:embed all:frontend/dist
@@ -34,10 +35,13 @@ var appVersion = "0.0.0-dev"
 type App struct {
 	*backend.App
 	ctx context.Context
+	// shell is the "this computer / Holocron" connection choice (connection.go).
+	shell *connection.Shell
 }
 
 func NewApp() *App {
 	a := &App{}
+	a.initConnection()
 	a.App = backend.New(backend.Options{
 		Version: appVersion,
 		Emit: func(event string, payload any) {
@@ -61,8 +65,13 @@ func main() {
 		Height: 768,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+			// Answers the connecting page's endpoints and, in Holocron mode,
+			// serves it instead of the bundled UI (see connection.go).
+			Middleware: app.shell.Middleware,
 		},
-		OnStartup: app.startup,
+		Menu:       app.appMenu(),
+		OnStartup:  app.startup,
+		OnDomReady: app.domReady,
 		Bind: []interface{}{
 			app,
 		},

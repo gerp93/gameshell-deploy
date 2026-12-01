@@ -156,6 +156,56 @@ and the tag and header turn red with "over your Nh limit" once it has been up
 longer. It is a reminder only — the GUI never tears anything down, and it can
 only nudge you while it is open.
 
+## Running on its own, or showing a Holocron
+
+The desktop app works completely on its own, and that is how it starts: it runs
+the deploy scripts on this computer and deploys to DigitalOcean, or to any server
+you configure (see the home-server target in [../README.md](../README.md)). No
+Holocron, no Tailscale and no web service are involved, and **nothing is
+contacted or stored for a Holocron until you ask for it**. A fresh install, and
+every install from before this option existed, stays on "this computer".
+
+Optionally the same window can instead show the web UI of a gameshell-deploy
+server (see "Web mode" below), for example one on a home server reached over
+Tailscale. This is the way File Shuttle's desktop app can show its hub's page:
+
+- **Choosing it.** Click **Use a Holocron…** in the header, or pick
+  **Connection → Holocron web UI** in the menu bar. The dialog asks for the web
+  UI's address (pre-filled with the maintainer's, `https://holocron.taila417da.ts.net:8101`,
+  which only works on his tailnet: clear or replace it; Clear empties the field
+  and Connect stays off until there is an address). The choice and an address you
+  entered are remembered in `settings.json` (`connection`, `holocronURL`; never
+  anything secret), so the next launch opens the same way.
+- **Coming back.** **Connection → This computer** in the menu bar. The menu bar
+  is part of the app, not of the page, so it works from the Holocron's page too;
+  **Connection → Reload / reconnect** (Ctrl+R) retries.
+- **What the window does.** It checks that the server answers (a plain GET, no
+  cookies or credentials), then navigates the window to its page. The page is the
+  server's own and gets none of this app's Go methods (Wails drops bridge
+  messages from any origin but the app's own, and the page does not even get
+  `window.go`). The server decides who may use it, from the Tailscale identity.
+  Same-origin links stay in the window; any other http(s) link or `window.open`
+  goes to the default browser.
+- **When the server cannot be reached** the window shows a local page, "Can't
+  reach the Holocron", that tries again every 15 seconds, has **Try again now**,
+  **Use this computer instead**, and a field to correct the address. It never
+  shows a copy of the Holocron's screens. If the server goes away after the page
+  loaded and a later page load fails, the window goes back to that page instead
+  of staying on the browser's error page.
+
+How it works: `connection/` (no Wails, tested in CI) holds the settings, the
+address rules, the reachability check, the connecting page and the endpoints
+under `/__holocron/`; `main.go` puts its middleware in front of the bundled UI
+(so in Holocron mode `/` is the connecting page, not the UI), and `connection.go`
+has the menu, the bound `GetConnection`/`SetConnection` and the post-load check.
+Navigating the webview to the server's origin, rather than driving the bundled
+UI's HTTP mode (`frontend/src/api.ts`) against it, is deliberate: a bundled page
+calling another origin would need CORS and credentials on the server, and the
+server's own page is what is tested and released with it. Wails 2 has no
+navigation or new-window hook, so the link rule is a small script injected into
+the server's page that asks the shell to open outside links (only while the
+window is on the server's page, only http(s)).
+
 ## Web mode (headless, for a server)
 
 The same app also runs with no display, as a small web server you open in a
@@ -311,6 +361,10 @@ build time, `CheckForUpdate` will always report "up to date."
   (pinned ops dir, checked game names, secrets from the environment only).
 - `web/` + `cmd/web/` — the headless web server (see "Web mode" above);
   `frontend/embed.go` embeds the built frontend into it.
+- `connection/` — "this computer" or "show a Holocron's web UI": the mode and
+  address in `settings.json`, the reachability check, the connecting /
+  unreachable page and the shell's `/__holocron/` endpoints (wired to Wails in
+  `connection.go`; see "Running on its own, or showing a Holocron" above).
 - `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).

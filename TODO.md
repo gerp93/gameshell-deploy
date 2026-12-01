@@ -12,6 +12,15 @@ and its `REPO_SCOPE.md` entry for that). Just what's not built yet.
   machine with Funnel enabled.
 - `./funnel.sh` could also set `tailscale serve` for a tailnet-only HTTPS address.
 
+- Home-server target for any server: `targets/holocron.sh` takes any SSH-reachable Debian box with Docker (the address comes from
+  `HOLOCRON_SSH_TARGET` or `DEPLOY_TARGET`, never from this repo), but it expects the shared MariaDB container
+  `gameshell_mariadb` on the Docker network `gameshell-db` and the `/etc/holocron/games` layout that the Holocron repo's
+  `bootstrap.sh` creates, and fails with a clear "box is not ready" message without them. Someone without that repo would need a
+  self-contained bootstrap for those (or a way to point the script at their own database). Also the default env-file path
+  `~/.config/kvguzzler/deploy.env` is named for another app (overridable with `HOLOCRON_ENV_FILE`).
+- Desktop Holocron mode: Linux/macOS builds use the same code but the link guard's address is untested there (it is written for
+  WebView2's `http://wails.localhost`); no tray icon (Wails 2 has none).
+
 ## Fixes
 
 -

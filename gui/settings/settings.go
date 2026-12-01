@@ -1,6 +1,6 @@
 // Package settings persists the operator's last selected app name, UI
-// theme, and the "remember secrets" preference to a config file outside
-// the repo tree — never any secrets.
+// theme, the "remember secrets" preference, and the desktop window's
+// connection mode to a config file outside the repo tree — never any secrets.
 package settings
 
 import (
@@ -19,6 +19,14 @@ type Settings struct {
 	// RememberSecrets is the Deploy/Teardown "save on this computer" checkbox.
 	// The secrets themselves live in the OS keyring, not this file.
 	RememberSecrets bool `json:"rememberSecrets"`
+	// Connection is what the desktop window shows: "" or "local" for this
+	// computer (the bundled UI driving the scripts here), "holocron" for the
+	// Holocron-hosted web UI (see package connection). Neither this nor the
+	// address is a secret; the Holocron checks the Tailscale identity itself.
+	Connection string `json:"connection"`
+	// HolocronURL is the web UI's address for Connection "holocron"; "" means
+	// connection.DefaultHolocronURL.
+	HolocronURL string `json:"holocronURL"`
 }
 
 var (

@@ -12,6 +12,7 @@ import { createFunnelPanel } from "./funnelPanel";
 import { startCodeCheckPolling } from "./codeCheck";
 import { createTabs } from "./tabs";
 import { createThemeSwitcher } from "./themeSwitcher";
+import { createConnectionSwitcher } from "./connectionSwitcher";
 import { createSpinner } from "./spinner";
 import { createSpendBadge } from "./spendBadge";
 import { initRunTracking, onFinish } from "./runTracking";
@@ -84,7 +85,7 @@ void getVersion()
     // Purely informational; an unreadable version just leaves the label blank.
   });
 
-headerActions.append(createSpendBadge(), themeSwitcher, openFolderButton, versionLabel, updateButton);
+headerActions.append(createSpendBadge(), createConnectionSwitcher(), themeSwitcher, openFolderButton, versionLabel, updateButton);
 header.appendChild(headerActions);
 
 const preflight = createPreflightPanel();
