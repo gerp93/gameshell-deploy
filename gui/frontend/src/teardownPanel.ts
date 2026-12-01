@@ -1,4 +1,4 @@
-import { runDelete, listSSHKeys, loadSecrets, loadSettings, openBackupsFolder, saveSecrets } from "./api";
+import { IS_WEB, runDelete, listSSHKeys, loadSecrets, loadSettings, openBackupsFolder, saveSecrets } from "./api";
 import { createLogPane } from "./logPane";
 import { refreshStatus, scheduleStatusReconcile } from "./appPanel";
 import {
@@ -113,7 +113,7 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   // passphrase there just fails to decrypt an existing backup, loudly and
   // recoverably, since nothing is destroyed.
   const gpgConfirmWrap = document.createElement("div");
-  gpgConfirmWrap.className = "field";
+  gpgConfirmWrap.className = "field desktop-only"; // nothing is typed in the web UI, so nothing to confirm
   const gpgConfirmLabel = document.createElement("label");
   gpgConfirmLabel.textContent = "Confirm GPG_PASSPHRASE";
   const gpgConfirmInput = document.createElement("input");
@@ -245,7 +245,7 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   // any earlier ones) are worth being able to inspect while the game is up.
   const openBackupsButton = document.createElement("button");
   openBackupsButton.type = "button";
-  openBackupsButton.className = "secondary";
+  openBackupsButton.className = "secondary desktop-only"; // opens a folder on the machine the app runs on
   openBackupsButton.textContent = "Open backups folder";
   // Stays clickable even while the rest of the panel is disabled (e.g.
   // preflight failing) — it's just inspecting files, not tearing anything down.
@@ -302,6 +302,9 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
     if (!backupYes.checked) {
       gpgPassphraseInput.value = "";
       gpgConfirmInput.value = "";
+    } else {
+      // The web UI types nothing; take the server's value back after it was cleared.
+      gpgPassphraseField.reapply();
     }
     applyGPGVisibility();
     render();
@@ -309,7 +312,8 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   updateGPGVisibility();
 
   function gpgMismatch(): boolean {
-    return backupYes.checked && gpgPassphraseInput.value !== gpgConfirmInput.value;
+    // Nothing is typed in the web UI, so there is nothing to double-check.
+    return !IS_WEB && backupYes.checked && gpgPassphraseInput.value !== gpgConfirmInput.value;
   }
 
   function render() {

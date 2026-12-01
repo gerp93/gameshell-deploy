@@ -294,6 +294,8 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     // field, but only once the editor is opened, so the keychain isn't read
     // for every game just by viewing its Config tab.
     const testField = createSecretField("Key to test with", "password", () => {});
+    // Keys are never typed into the web UI, so a key cannot be tried here.
+    testField.wrap.classList.add("desktop-only");
     testField.setChecker(async (value) => {
       const current = joinSpec(checkUrl.value, checkHeaders.value);
       if (!current) return { status: "unverified", detail: "Enter a check URL first.", host: "" };

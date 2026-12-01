@@ -1,4 +1,4 @@
-import { runRedeploy, listSSHKeys, loadSecrets, loadSettings, openBackupsFolder, saveSecrets } from "./api";
+import { IS_WEB, runRedeploy, listSSHKeys, loadSecrets, loadSettings, openBackupsFolder, saveSecrets } from "./api";
 import { createLogPane } from "./logPane";
 import { refreshStatus } from "./appPanel";
 import { commitsText, shortSha } from "./codeBanner";
@@ -142,7 +142,7 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
   const gpgPassphraseInput = gpgPassphraseField.input;
 
   const gpgConfirmWrap = document.createElement("div");
-  gpgConfirmWrap.className = "field";
+  gpgConfirmWrap.className = "field desktop-only"; // nothing is typed in the web UI, so nothing to confirm
   const gpgConfirmLabel = document.createElement("label");
   gpgConfirmLabel.textContent = "Confirm GPG_PASSPHRASE";
   const gpgConfirmInput = document.createElement("input");
@@ -178,13 +178,17 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
     if (!backupYes.checked) {
       gpgPassphraseInput.value = "";
       gpgConfirmInput.value = "";
+    } else {
+      // The web UI types nothing; take the server's value back after it was cleared.
+      gpgPassphraseField.reapply();
     }
     applyGPGVisibility();
     render();
   }
 
   function gpgMismatch(): boolean {
-    return backupYes.checked && gpgPassphraseInput.value !== gpgConfirmInput.value;
+    // Nothing is typed in the web UI, so there is nothing to double-check.
+    return !IS_WEB && backupYes.checked && gpgPassphraseInput.value !== gpgConfirmInput.value;
   }
 
   // --- options + run -------------------------------------------------------------
@@ -204,7 +208,7 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
   // preflight failing) — it's just inspecting files, not redeploying anything.
   const openBackupsButton = document.createElement("button");
   openBackupsButton.type = "button";
-  openBackupsButton.className = "secondary";
+  openBackupsButton.className = "secondary desktop-only"; // opens a folder on the machine the app runs on
   openBackupsButton.textContent = "Open backups folder";
   openBackupsButton.style.pointerEvents = "auto";
   openBackupsButton.onclick = () => void openBackupsFolder(state.opsDir, state.appName);

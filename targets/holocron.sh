@@ -785,7 +785,7 @@ holocron_funnel() { # $1 = on|off|status
 			[[ -n "$HOLOCRON_FUNNEL_PORT" ]] || hl_die "Set HOLOCRON_FUNNEL_PORT (443, 8443 or 10000) in games/$APP_NAME_ARG/deploy.conf first."
 			# One game per Funnel port: refuse if another holocron game's config claims the same one.
 			local other other_target other_port
-			for other in "$OPS_DIR"/games/*/deploy.conf; do
+			for other in "${GAMES_DIR:-$OPS_DIR/games}"/*/deploy.conf; do
 				[[ "$other" == "$GAME_CONFIG_DIR/deploy.conf" ]] && continue
 				other_target=$(sed -n 's/^TARGET=//p' "$other" | tr -d "\"'\r" | head -n 1)
 				other_port=$(sed -n 's/^HOLOCRON_FUNNEL_PORT=//p' "$other" | tr -d "\"'\r" | head -n 1)

@@ -42,7 +42,10 @@ for arg in "$@"; do
 done
 : "${APP_NAME_ARG:?Usage: ./funnel.sh APP_NAME on|off|status|info [--yes]}"
 : "${ACTION:?Usage: ./funnel.sh APP_NAME on|off|status|info [--yes]}"
-GAME_CONFIG_DIR="$OPS_DIR/games/$APP_NAME_ARG"
+# games/ normally sits beside this script; GAMESHELL_DEPLOY_GAMES_DIR (set by the
+# web UI) moves it, so per-game state can live apart from the install.
+GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
+GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
 CONFIG_PATH="$GAME_CONFIG_DIR/deploy.conf"
 if [ ! -f "$CONFIG_PATH" ]; then

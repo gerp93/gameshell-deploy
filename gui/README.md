@@ -156,11 +156,148 @@ and the tag and header turn red with "over your Nh limit" once it has been up
 longer. It is a reminder only — the GUI never tears anything down, and it can
 only nudge you while it is open.
 
+## Web mode (headless, for a server)
+
+The same app also runs with no display, as a small web server you open in a
+browser, including a phone. It is a separate binary, `cmd/web`, built with
+plain `go build` (no Wails, GTK or webkit, CGO off), so it cross-compiles and
+runs on a bare Linux server. It serves the same `frontend/` and calls the same
+`backend/` Go code as the desktop app; only the transport differs (see
+`frontend/src/api.ts`: Wails bindings on desktop, `POST api/<Method>` and a
+Server-Sent Events stream in the browser).
+
+Each release publishes `gameshell-deploy-web-linux-amd64` (+ `.sha256`), and
+`gameshell-deploy-scripts.tar.gz` (+ `.sha256`) with the scripts it drives
+(`create.sh`, `delete.sh`, `redeploy.sh`, `funnel.sh`, `targets/`, `templates/`,
+`deploy.conf.template`) for a server that does not clone this repo. To build it
+yourself:
+
+```bash
+cd gui/frontend && npm ci && npm run build   # the binary embeds frontend/dist
+cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o gameshell-deploy-web-linux-amd64 ./cmd/web
+```
+
+```bash
+GAMESHELL_DEPLOY_ALLOWED_LOGINS=you@example.com \
+GAMESHELL_DEPLOY_HOME=/var/lib/gameshell-deploy \
+  ./gameshell-deploy-web-linux-amd64 -ops-dir /opt/gameshell-deploy
+```
+
+| Flag | Environment variable | Meaning |
+|---|---|---|
+| `-listen` | `GAMESHELL_DEPLOY_LISTEN` | Address to listen on. Default `127.0.0.1:8101`. |
+| `-allowed-logins` | `GAMESHELL_DEPLOY_ALLOWED_LOGINS` | **Required.** Comma-separated Tailscale logins allowed in. |
+| `-allow-non-loopback` | `GAMESHELL_DEPLOY_ALLOW_NON_LOOPBACK=1` | Permit a non-loopback `-listen`. Off by default; see below. |
+| `-ops-dir` | `GAMESHELL_DEPLOY_OPS_DIR` | Folder with `create.sh`, `templates/`, `deploy.conf.template`. Default: found above the executable. |
+| `-home` | `GAMESHELL_DEPLOY_HOME` | Data folder: `games/` (deploy.conf, backups, last-run logs) and `settings.json`. Default: `games/` inside `-ops-dir`, settings in the user config dir. |
+| `-version` | | Print the version and exit. |
+
+**Access.** The server is meant to sit behind [`tailscale serve`](https://tailscale.com/kb/1242/tailscale-serve)
+(tailnet only, never Funnel), which authenticates the caller and passes their
+login in the `Tailscale-User-Login` header. Every request must carry an
+allowed login, or it is refused with 403 (`/healthz` aside, which answers `ok`
+and nothing else). It binds to loopback, and refuses any other address unless
+`-allow-non-loopback` is given: on a non-loopback address anything that can
+reach the port can forge that header, so only do that on a network that is
+already trusted. Other websites cannot drive it from a browser: calls are
+`POST` with `Content-Type: application/json` only, a cross-origin `Origin` or
+`Sec-Fetch-Site` is refused, and no CORS header is ever sent. Request logs hold
+the method, path, status and login, never a body or query string.
+
+```bash
+tailscale serve --bg --https=443 http://127.0.0.1:8101
+```
+
+**Secrets come from the process environment, never from the browser.**
+`DEPLOY_SQL_USER`, `DEPLOY_SQL_PASSWORD`, `GPG_PASSPHRASE`, each game's
+`EXTRA_ENV_VARS` names, the DigitalOcean token for `doctl`, and
+`HOLOCRON_SSH_TARGET` are read by the server (and the scripts it starts) from
+its own environment; a systemd unit can fill that with, say,
+`infisical run -- gameshell-deploy-web-linux-amd64`. The browser is only told
+whether each name is set (the fields show "set on the server" or "not set",
+read-only); values are never sent to it, and a run ignores any secret the
+browser supplies and uses the environment's instead. Extra secrets are limited
+to the names the game's own `deploy.conf` declares. The OS-keychain "Remember
+secrets" feature, "Open data folder" / "Open backups folder" and "Check for
+Updates" are hidden: the server has no keychain, no desktop and no self-update
+(install a new release over it). A script's output has its secret values
+blanked as a second line of defence.
+
+**Data.** `-home` moves everything that changes (`games/`, `settings.json`) out
+of the install folder. The server tells the scripts where `games/` went through
+`GAMESHELL_DEPLOY_GAMES_DIR`, which `create.sh`, `delete.sh`, `redeploy.sh` and
+`funnel.sh` honor (unset, they look in `games/` beside themselves, as before).
+It writes only there, so a unit can use `ProtectSystem=strict` with
+`ReadWritePaths=` that folder. On Windows the scripts run inside WSL, which does
+not see that variable, so `-home` is for Linux servers.
+
+**Installing as a service.** Download `gameshell-deploy-web-linux-amd64` and
+`gameshell-deploy-scripts.tar.gz` from the release, check them against the
+`.sha256` files, `chmod +x` the binary (rename it, e.g. to `gameshell-deploy-web`,
+if you like; its name does not matter), and unpack the tarball next to it. The
+server needs, and only needs:
+
+| Setting | Required | Value |
+|---|---|---|
+| `GAMESHELL_DEPLOY_ALLOWED_LOGINS` | yes | Tailscale logins allowed in, comma-separated (e.g. `you@example.com`). Not a secret; fine in the unit. |
+| `GAMESHELL_DEPLOY_LISTEN` / `-listen` | no | Default `127.0.0.1:8101`. Leave it: `tailscale serve` forwards to it. |
+| `GAMESHELL_DEPLOY_OPS_DIR` / `-ops-dir` | no | The folder with `create.sh` etc. Default: the executable's folder (or above), so unpacking next to the binary needs nothing. |
+| `GAMESHELL_DEPLOY_HOME` / `-home` | recommended | Writable state folder (`games/`, `settings.json`), e.g. `/var/lib/gameshell-deploy`. It is created if missing. |
+| `DEPLOY_SQL_USER`, `DEPLOY_SQL_PASSWORD` | for DigitalOcean deploys | Database user for the new droplet's MariaDB. |
+| `GPG_PASSPHRASE` | for backups | Encrypts/decrypts the database backups. |
+| each game's `EXTRA_ENV_VARS` names | per game | e.g. `MYGAME_YT_API_KEY` for `EXTRA_ENV_VARS=+YT_API_KEY` with `ENV_VAR_PREFIX=MYGAME`. |
+| `DIGITALOCEAN_ACCESS_TOKEN` | for DigitalOcean games | What `doctl` reads (the server runs `doctl` itself). |
+| `HOLOCRON_SSH_TARGET` | for home-server games | `user@host` the scripts ssh to. |
+
+Everything marked as a secret goes in the process environment, not in the
+unit file or `deploy.conf`. Start it as, for example,
+`infisical run <your usual flags> -- /opt/gameshell-deploy/gameshell-deploy-web`,
+so the variables above arrive in its environment (the scripts inherit them). The
+tools the scripts use (`bash`, `git`, `gpg`, `ssh`/`scp`, `sed`, `jq`, and `doctl` for
+DigitalOcean games) must be on the service's `PATH`; the Prerequisites bar in
+the page shows what is missing. Then:
+
+```bash
+tailscale serve --bg --https=8101 http://127.0.0.1:8101   # tailnet only; never "funnel"
+```
+
+A unit for `/opt/gameshell-deploy` with state in `/var/lib/gameshell-deploy`:
+
+```ini
+[Unit]
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=gameshell-deploy
+Environment=GAMESHELL_DEPLOY_ALLOWED_LOGINS=you@example.com
+Environment=GAMESHELL_DEPLOY_HOME=/var/lib/gameshell-deploy
+ExecStart=/usr/bin/infisical run -- /opt/gameshell-deploy/gameshell-deploy-web -ops-dir /opt/gameshell-deploy
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gameshell-deploy
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+(`/healthz` answers `ok` without a login, for a liveness check. Add whatever
+Infisical authentication the box already uses to the `infisical run` line or the
+unit's environment; that is outside this app.)
+
+**Installing it as an app.** The page ships a web app manifest and icons, so
+over https (which `tailscale serve` provides) the browser can install it with
+no service worker: Edge or Chrome, menu → "Install" / "Apps" → "Install this site
+as an app" (or open it in a standalone window with
+`msedge --app=https://<host>.<tailnet>.ts.net:8101/`); on an iPhone, Share → "Add
+to Home Screen". The icons are generated glyphs under `frontend/public/`.
+
 ## Self-update
 
 Wired via KVG_Standards'
 [`packages/go/kvgupdate`](https://github.com/gerp93/KVG_Standards/tree/main/packages/go/kvgupdate)
-(`App.CheckForUpdate`/`App.ApplyUpdate` in `app.go`, a "Check for Updates"
+(`App.CheckForUpdate`/`App.ApplyUpdate` in `backend/backend.go`, a "Check for Updates"
 button in the header). Not yet verified end-to-end against a real tagged
 release, and the running build currently has no way to know its own
 version (see `appVersion`'s doc comment in `main.go`) — until
@@ -169,6 +306,12 @@ build time, `CheckForUpdate` will always report "up to date."
 
 ## Layout
 
+- `backend/` — the application logic both front ends call (the methods the
+  frontend invokes); `Options.Web` switches on the browser-facing rules
+  (pinned ops dir, checked game names, secrets from the environment only).
+- `web/` + `cmd/web/` — the headless web server (see "Web mode" above);
+  `frontend/embed.go` embeds the built frontend into it.
+- `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).
 - `platform/` — OS-specific command building (native on macOS/Linux, via

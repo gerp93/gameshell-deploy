@@ -24,6 +24,23 @@ non-interactive flags to `create.sh`/`delete.sh`/`redeploy.sh` (see their header
 hardcodes game-specific values, and it drives the scripts the same way the CLI
 does — by app name, reading/writing `games/APP_NAME/deploy.conf`.
 
+`gui/` also holds a **headless web mode** (`gui/cmd/web`, `gui/web`, with the
+shared logic in `gui/backend`): the same frontend and backend served over HTTP
+so it can run as a service on a server with no display (built with plain `go
+build`, no Wails/GTK). That is still the one place non-bash code lives — it
+adds no deploy logic of its own and no game-specific values. Its rules (see
+`gui/README.md`, "Web mode"): it listens on loopback and answers only
+requests carrying an allowed `Tailscale-User-Login` (so it sits behind
+`tailscale serve`, never Funnel); operator secrets come from its process
+environment only and are never sent to the browser (no keyring, no typed
+secrets); the ops dir and game names are pinned/validated server-side; and
+`GAMESHELL_DEPLOY_HOME` / `-home` moves `games/` and `settings.json` to a data
+directory, which is why `create.sh`/`delete.sh`/`redeploy.sh`/`funnel.sh` and
+`targets/holocron.sh` read `GAMESHELL_DEPLOY_GAMES_DIR` (defaulting to
+`$OPS_DIR/games`). Keep new frontend calls going through `gui/frontend/src/api.ts`
+so both transports work, and keep anything that touches the host's desktop or
+keychain behind the `desktop-only` class / `IS_WEB` check.
+
 Target platform: **Digital Ocean** (`doctl` for both a MariaDB droplet and a
 DO App Platform app), driven from a **Linux/macOS shell** (`bash`). GPG
 encrypts database backups at rest.
@@ -215,7 +232,12 @@ deliberately chosen version instead, run the "Cut Release" workflow from
 the Actions tab (pick the branch/ref, type a version like `1.2.3`) — see
 [cut-release.yml](.github/workflows/cut-release.yml). Both call
 KVG_Standards' `release-go-gui.yml` reusable workflow to actually build and
-publish the GUI for Windows/Linux/macOS. Since `auto-release.yml` bumps on
+publish the GUI for Windows/Linux/macOS. After that job, each workflow also
+calls [release-web.yml](.github/workflows/release-web.yml), which builds the
+headless web binary for linux/amd64 (plain Go, no Wails) and attaches
+`gameshell-deploy-web-linux-amd64`, `gameshell-deploy-scripts.tar.gz` and their
+`.sha256` files to the same release (KVG_Standards' workflow only builds the
+Wails desktop app). Since `auto-release.yml` bumps on
 *every* push regardless of what changed, a change with no real code diff
 (e.g. picking up an updated KVG_Standards workflow) should add a dated
 entry to [VERSION_BUMP.md](VERSION_BUMP.md) instead of an empty commit, so
@@ -223,8 +245,11 @@ the triggering push has a real, reviewable diff.
 
 ## Verify changes
 
-There is no test suite (this is operational tooling against a real cloud
-account). Verify by:
+The bash tooling has no test suite (it is operational tooling against a real cloud
+account); `gui/` has Go tests (`go test` over every package except the Wails
+root one, which needs GTK on Linux) and a frontend typecheck/build (`npm run
+build` in `gui/frontend`), both run by [ci.yml](.github/workflows/ci.yml) on
+every pull request. Verify the scripts by:
 - Reading `create.sh`/`delete.sh` end-to-end after any `sed`/template change
   — a broken placeholder substitution fails silently (produces a spec with a
   literal `REPLACE_X` in it) rather than erroring.

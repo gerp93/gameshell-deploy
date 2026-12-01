@@ -99,6 +99,14 @@ compares and pushes. Leave it blank to use the repo's own default branch,
 which `create.sh` detects rather than assuming `main`. A branch that doesn't
 exist on the remote is caught before the droplet is created.
 
+## Web UI (run it on a server, use it from a browser)
+
+The GUI also runs headless as a web server (`gameshell-deploy-web-linux-amd64`,
+attached to each release), meant to sit behind `tailscale serve` on a home server
+and be used from a phone or desktop browser. Secrets come from its environment,
+never the browser. See "Web mode" in [gui/README.md](gui/README.md) for flags,
+the access model and a systemd unit.
+
 ## Running on the home server instead of DigitalOcean (the "holocron" target)
 
 A game's `deploy.conf` can set `TARGET=holocron` (see the commented block at the end of

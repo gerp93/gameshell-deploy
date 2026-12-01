@@ -31,7 +31,7 @@ headerActions.className = "header-actions";
 const themeSwitcher = createThemeSwitcher();
 const openFolderButton = document.createElement("button");
 openFolderButton.type = "button";
-openFolderButton.className = "secondary";
+openFolderButton.className = "secondary desktop-only"; // opens a folder on the machine the app runs on
 openFolderButton.textContent = "Open data folder";
 openFolderButton.disabled = true;
 openFolderButton.onclick = () => void openOpsDir(state.opsDir);
@@ -43,7 +43,7 @@ openFolderButton.onclick = () => void openOpsDir(state.opsDir);
 // half doesn't have to be revisited once that's fixed.
 const updateButton = document.createElement("button");
 updateButton.type = "button";
-updateButton.className = "secondary";
+updateButton.className = "secondary desktop-only"; // the web server is updated by installing a release
 updateButton.textContent = "Check for Updates";
 updateButton.onclick = () => {
   void (async () => {

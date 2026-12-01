@@ -1,0 +1,92 @@
+# Builds the headless web front end (gui/cmd/web) for linux/amd64 and attaches
+# it to a release that release-go-gui.yml (KVG_Standards) has already created,
+# next to the desktop archives. Called by auto-release.yml and cut-release.yml
+# once their `release` job has finished — a plain Go build, no Wails, GTK or
+# webkit, so it needs no display libraries and runs on any x86-64 Linux box.
+#
+# Assets (all attached to the release for `version`):
+#   gameshell-deploy-web-linux-amd64          the server binary (frontend embedded)
+#   gameshell-deploy-web-linux-amd64.sha256   its checksum (sha256sum format)
+#   gameshell-deploy-scripts.tar.gz           create.sh, delete.sh, redeploy.sh, funnel.sh,
+#   gameshell-deploy-scripts.tar.gz.sha256    targets/, templates/, deploy.conf.template — the
+#                                             scripts the server drives, for installs that
+#                                             do not clone this repo
+
+name: Release Web
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release tag to attach the assets to, e.g. "v1.2.3"'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gui/go.mod
+          cache-dependency-path: gui/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: gui/frontend/package-lock.json
+
+      - name: Build the frontend
+        working-directory: gui/frontend
+        run: |
+          npm ci
+          npm run build
+
+      # The root package (the Wails desktop shell) needs GTK headers to
+      # type-check on Linux, and the release job builds it anyway, so it is
+      # left out here.
+      - name: Test the shared Go code
+        working-directory: gui
+        run: |
+          pkgs=$(go list ./... | grep -vx 'gameshell-deploy-gui')
+          go vet $pkgs
+          go test $pkgs
+
+      - name: Build the web binary
+        working-directory: gui
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p ../out
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o ../out/gameshell-deploy-web-linux-amd64 ./cmd/web
+
+      - name: Bundle the scripts
+        run: |
+          tar -czf out/gameshell-deploy-scripts.tar.gz \
+            create.sh delete.sh redeploy.sh funnel.sh targets templates deploy.conf.template
+
+      - name: Checksums
+        working-directory: out
+        run: |
+          sha256sum gameshell-deploy-web-linux-amd64 > gameshell-deploy-web-linux-amd64.sha256
+          sha256sum gameshell-deploy-scripts.tar.gz > gameshell-deploy-scripts.tar.gz.sha256
+          cat *.sha256
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release upload "$VERSION" out/* --clobber --repo "$GITHUB_REPOSITORY"

@@ -13,7 +13,7 @@ export function createRememberCheckbox(onChange: (remember: boolean) => void): {
   sync: (appName: string) => void;
 } {
   const el = document.createElement("div");
-  el.className = "field";
+  el.className = "field desktop-only"; // there is no keychain on the web server
 
   const label = document.createElement("label");
   label.className = "extra-env-check";

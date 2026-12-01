@@ -103,7 +103,10 @@ for arg in "$@"; do
 	esac
 done
 : "${APP_NAME_ARG:?Usage: ./delete.sh APP_NAME [--backup=yes|no] [--ssh-key=NAME]}"
-GAME_CONFIG_DIR="$OPS_DIR/games/$APP_NAME_ARG"
+# games/ normally sits beside this script; GAMESHELL_DEPLOY_GAMES_DIR (set by the
+# web UI) moves it, so per-game state can live apart from the install.
+GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
+GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
 ################################################################################
 # load per-game config
