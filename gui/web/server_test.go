@@ -30,9 +30,10 @@ func (f *fakeAPI) Struct(req struct {
 }
 
 var testAssets = fstest.MapFS{
-	"index.html":     {Data: []byte("<!doctype html><html><head><title>x</title></head><body></body></html>")},
-	"assets/app.js":  {Data: []byte("console.log(1)")},
-	"assets/app.css": {Data: []byte("body{}")},
+	"index.html":           {Data: []byte("<!doctype html><html><head><title>x</title></head><body></body></html>")},
+	"assets/app.js":        {Data: []byte("console.log(1)")},
+	"assets/app.css":       {Data: []byte("body{}")},
+	"manifest.webmanifest": {Data: []byte(`{"name":"x"}`)},
 }
 
 func newTestServer(t *testing.T) (*Server, *Hub) {
@@ -369,5 +370,13 @@ func TestHubDropsSlowSubscribers(t *testing.T) {
 	defer cancel2()
 	if len(replay) != 5 {
 		t.Errorf("replayed %d events, want 5", len(replay))
+	}
+}
+
+func TestManifestIsServedWithItsType(t *testing.T) {
+	srv, _ := newTestServer(t)
+	rec := do(srv, "GET", "/manifest.webmanifest", "", withLogin(nil))
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/manifest+json") {
+		t.Errorf("manifest: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }

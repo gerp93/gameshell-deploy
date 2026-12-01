@@ -22,6 +22,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -29,6 +30,11 @@ import (
 	"strings"
 	"time"
 )
+
+func init() {
+	// The app manifest is not in Go's built-in table, and browsers want this type.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // LoginHeader is set by `tailscale serve` to the authenticated user's login
 // (their email-style name). A client that did not come through it has none.

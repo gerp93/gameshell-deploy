@@ -231,20 +231,67 @@ It writes only there, so a unit can use `ProtectSystem=strict` with
 `ReadWritePaths=` that folder. On Windows the scripts run inside WSL, which does
 not see that variable, so `-home` is for Linux servers.
 
-A minimal unit, for `/opt/gameshell-deploy` with state in
-`/var/lib/gameshell-deploy`:
+**Installing as a service.** Download `gameshell-deploy-web-linux-amd64` and
+`gameshell-deploy-scripts.tar.gz` from the release, check them against the
+`.sha256` files, `chmod +x` the binary (rename it, e.g. to `gameshell-deploy-web`,
+if you like; its name does not matter), and unpack the tarball next to it. The
+server needs, and only needs:
+
+| Setting | Required | Value |
+|---|---|---|
+| `GAMESHELL_DEPLOY_ALLOWED_LOGINS` | yes | Tailscale logins allowed in, comma-separated (e.g. `you@example.com`). Not a secret; fine in the unit. |
+| `GAMESHELL_DEPLOY_LISTEN` / `-listen` | no | Default `127.0.0.1:8101`. Leave it: `tailscale serve` forwards to it. |
+| `GAMESHELL_DEPLOY_OPS_DIR` / `-ops-dir` | no | The folder with `create.sh` etc. Default: the executable's folder (or above), so unpacking next to the binary needs nothing. |
+| `GAMESHELL_DEPLOY_HOME` / `-home` | recommended | Writable state folder (`games/`, `settings.json`), e.g. `/var/lib/gameshell-deploy`. It is created if missing. |
+| `DEPLOY_SQL_USER`, `DEPLOY_SQL_PASSWORD` | for DigitalOcean deploys | Database user for the new droplet's MariaDB. |
+| `GPG_PASSPHRASE` | for backups | Encrypts/decrypts the database backups. |
+| each game's `EXTRA_ENV_VARS` names | per game | e.g. `MYGAME_YT_API_KEY` for `EXTRA_ENV_VARS=+YT_API_KEY` with `ENV_VAR_PREFIX=MYGAME`. |
+| `DIGITALOCEAN_ACCESS_TOKEN` | for DigitalOcean games | What `doctl` reads (the server runs `doctl` itself). |
+| `HOLOCRON_SSH_TARGET` | for home-server games | `user@host` the scripts ssh to. |
+
+Everything marked as a secret goes in the process environment, not in the
+unit file or `deploy.conf`. Start it as, for example,
+`infisical run <your usual flags> -- /opt/gameshell-deploy/gameshell-deploy-web`,
+so the variables above arrive in its environment (the scripts inherit them). The
+tools the scripts use (`bash`, `git`, `gpg`, `ssh`/`scp`, `sed`, `jq`, and `doctl` for
+DigitalOcean games) must be on the service's `PATH`; the Prerequisites bar in
+the page shows what is missing. Then:
+
+```bash
+tailscale serve --bg --https=8101 http://127.0.0.1:8101   # tailnet only; never "funnel"
+```
+
+A unit for `/opt/gameshell-deploy` with state in `/var/lib/gameshell-deploy`:
 
 ```ini
+[Unit]
+After=network-online.target
+Wants=network-online.target
+
 [Service]
 User=gameshell-deploy
-EnvironmentFile=/etc/gameshell-deploy/web.env   # GAMESHELL_DEPLOY_ALLOWED_LOGINS=...
+Environment=GAMESHELL_DEPLOY_ALLOWED_LOGINS=you@example.com
 Environment=GAMESHELL_DEPLOY_HOME=/var/lib/gameshell-deploy
-ExecStart=/opt/gameshell-deploy/gameshell-deploy-web-linux-amd64 -ops-dir /opt/gameshell-deploy
+ExecStart=/usr/bin/infisical run -- /opt/gameshell-deploy/gameshell-deploy-web -ops-dir /opt/gameshell-deploy
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/var/lib/gameshell-deploy
 Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
 ```
+
+(`/healthz` answers `ok` without a login, for a liveness check. Add whatever
+Infisical authentication the box already uses to the `infisical run` line or the
+unit's environment; that is outside this app.)
+
+**Installing it as an app.** The page ships a web app manifest and icons, so
+over https (which `tailscale serve` provides) the browser can install it with
+no service worker: Edge or Chrome, menu → "Install" / "Apps" → "Install this site
+as an app" (or open it in a standalone window with
+`msedge --app=https://<host>.<tailnet>.ts.net:8101/`); on an iPhone, Share → "Add
+to Home Screen". The icons are generated glyphs under `frontend/public/`.
 
 ## Self-update
 
