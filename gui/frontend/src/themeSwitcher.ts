@@ -1,4 +1,4 @@
-import { loadSettings, setTheme } from "./api";
+import { IS_FRAMED, THEME_MESSAGE, loadSettings, setTheme } from "./api";
 
 // Slugs must match the `data-theme` values defined in themes.css.
 const THEMES: Array<{ slug: string; label: string }> = [
@@ -27,6 +27,26 @@ function applyTheme(slug: string): void {
   }
 }
 
+// Shown inside the desktop app's window, the page has no theme picker of its own:
+// the window's header has one, and it posts its choice to the frame (remoteApp.ts)
+// so the two never differ. Only the window's own page is listened to (its origin
+// when the browser tells us, else just the parent window), and only a known slug
+// is applied. Until the first message the theme saved on this server shows.
+let followingShell = false;
+
+function followShellTheme(): void {
+  const shellOrigin = window.location.ancestorOrigins?.[0];
+  window.addEventListener("message", (e: MessageEvent) => {
+    if (e.source !== window.parent || (shellOrigin !== undefined && e.origin !== shellOrigin)) return;
+    const data = e.data as { type?: unknown; theme?: unknown } | null;
+    if (!data || data.type !== THEME_MESSAGE || typeof data.theme !== "string") return;
+    const slug = data.theme;
+    if (!THEMES.some((t) => t.slug === slug)) return;
+    followingShell = true;
+    applyTheme(slug);
+  });
+}
+
 // A plain <select> in the header — deliberately not a custom dropdown
 // widget, so it inherits native OS styling/keyboard behavior for free and
 // stays consistent with every other <select> in the app (see style.css's
@@ -46,9 +66,12 @@ export function createThemeSwitcher(): HTMLElement {
     void setTheme(select.value);
   };
 
+  select.classList.add("theme-select");
+  if (IS_FRAMED) followShellTheme();
+
   void loadSettings().then((s) => {
     select.value = s.theme;
-    applyTheme(s.theme);
+    if (!followingShell) applyTheme(s.theme);
   });
 
   return select;
