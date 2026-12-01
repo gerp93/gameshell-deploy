@@ -849,6 +849,21 @@ html.web .desktop-only {
   display: none !important;
 }
 
+/* Shown inside the desktop app's window (a frame under its own header): that
+   header has the title, the theme picker and the version, so this page's copies
+   are dropped and only what the window's header lacks stays (the Digital Ocean
+   spend readout), in a slim bar. A page on its own is not `framed`. */
+html.framed .app-header h1,
+html.framed .app-header .theme-select,
+html.framed .app-header .app-version {
+  display: none;
+}
+
+html.framed .app-header {
+  justify-content: flex-end;
+  padding: 0.35rem 1rem;
+}
+
 /* --- narrow screens (a phone through tailscale serve) -------------------- */
 
 @media (max-width: 720px) {

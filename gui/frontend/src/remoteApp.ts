@@ -1,4 +1,4 @@
-import { OPEN_URL_MESSAGE, checkServer, openURL, selectScope, type ConnectionCheck, type ConnectionInfo, type SavedServer } from "./api";
+import { OPEN_URL_MESSAGE, THEME_MESSAGE, checkServer, openURL, selectScope, type ConnectionCheck, type ConnectionInfo, type SavedServer } from "./api";
 import { createAppControls } from "./appControls";
 import { createAppHeader } from "./appHeader";
 import { createSpinner } from "./spinner";
@@ -16,6 +16,11 @@ import { createThemeSwitcher } from "./themeSwitcher";
 // this page's Content-Security-Policy (frame-src, set by the shell, see
 // connection/shell.go) lets it show the server's origin only, so a link inside it
 // cannot take the frame anywhere else.
+//
+// The page in the frame hides its own header (the title, theme and version are
+// this window's) and follows this window's theme: it is posted to the frame when
+// the page loads and whenever the theme changes (see themeSwitcher.ts). A server
+// build that predates this ignores the message and keeps its own header and theme.
 //
 // The server decides whether it may be framed: its web mode forbids that unless
 // started with -allow-desktop-app. The shell checks the server's headers first
@@ -53,6 +58,13 @@ export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void
   frame.hidden = true;
   view.append(status, frame);
   app.append(header, view);
+
+  // The theme is whatever data-theme the theme switcher put on this page; the
+  // frame is told so its page matches. Posted to the server's origin only.
+  const sendTheme = (): void => {
+    frame.contentWindow?.postMessage({ type: THEME_MESSAGE, theme: document.documentElement.dataset.theme ?? "" }, origin);
+  };
+  new MutationObserver(sendTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   let timer: number | undefined;
   let loadTimer: number | undefined;
@@ -153,6 +165,7 @@ export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void
           window.clearTimeout(loadTimer);
           status.hidden = true;
           frame.hidden = false;
+          sendTheme();
           frame.focus();
         };
         loadTimer = window.setTimeout(() => {

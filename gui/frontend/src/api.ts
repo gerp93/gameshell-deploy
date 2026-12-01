@@ -16,6 +16,17 @@ type Anything = any;
 
 if (IS_WEB) document.documentElement.classList.add("web");
 
+/**
+ * True when this web UI is shown inside another page's frame, which for this
+ * server means the desktop app's window: it draws its own header (title, scope
+ * bar, theme, version) above the frame, so style.css drops this page's copies
+ * under `html.framed`. A page opened on its own (a browser tab, an installed
+ * app) is its own top window and is unchanged. Older server builds do not set
+ * the class and just keep showing their header.
+ */
+export const IS_FRAMED: boolean = IS_WEB && window.self !== window.top;
+if (IS_FRAMED) document.documentElement.classList.add("framed");
+
 async function rpc(method: string, args: unknown[]): Promise<Anything> {
   const res = await fetch(`api/${method}`, {
     method: "POST",
@@ -347,6 +358,9 @@ export const listAvailableRegions = (opsDir: string, appName: string): Promise<R
   Backend.ListAvailableRegions(opsDir, appName);
 /** The message a framed web UI posts to the desktop app's window to have a link opened in the default browser. */
 export const OPEN_URL_MESSAGE = "gsd:open-url";
+
+/** The message the desktop app's window posts to its frame with its theme (a data-theme slug, "" for the default). */
+export const THEME_MESSAGE = "gsd:theme";
 
 export const openURL = (url: string): Promise<void> => {
   if (!IS_WEB) return Backend.OpenURL(url);
