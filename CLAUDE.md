@@ -256,7 +256,7 @@ calls [release-web.yml](.github/workflows/release-web.yml), which builds the
 headless web binary for linux/amd64 (plain Go, no Wails) and attaches
 `gameshell-deploy-web-linux-amd64`, `gameshell-deploy-scripts.tar.gz` and their
 `.sha256` files to the same release (KVG_Standards' workflow only builds the
-Wails desktop app). Since `auto-release.yml` bumps on
+Wails desktop app). The `web` job runs even if a desktop platform's job was cancelled (it only needs the version/tag job to have succeeded and the release to exist); to attach the web assets to an existing release by hand, run `gh workflow run release-web.yml -f version=vX.Y.Z`. Since `auto-release.yml` bumps on
 *every* push regardless of what changed, a change with no real code diff
 (e.g. picking up an updated KVG_Standards workflow) should add a dated
 entry to [VERSION_BUMP.md](VERSION_BUMP.md) instead of an empty commit, so
