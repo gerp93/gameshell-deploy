@@ -25,16 +25,22 @@ hardcodes game-specific values, and it drives the scripts the same way the CLI
 does — by app name, reading/writing `games/APP_NAME/deploy.conf`.
 The desktop app is standalone by default; showing a saved deploy server's web UI in its
 window is an optional extra (`gui/connection/`, see gui/README.md): a header
-scope switcher [This computer | deploy server...] over a user-managed list of deploy
-servers (`servers` and `activeScope` in settings.json). Keep it that way: nothing
+scope bar [This computer | deploy server...] over a user-managed list of deploy
+servers (`servers` and `activeScope` in settings.json), the same component in the same
+place in every scope. The window is always the bundled UI: for a deploy server its page
+is the server's own web UI in a sandboxed `<iframe>` under that bar
+(`frontend/src/remoteApp.ts`), never injected into or navigated away from, so the bar
+cannot be lost; the server must allow it (`-allow-desktop-app` in web mode, which
+only adds the app's origins to `frame-ancestors`), and when it does not the window says
+so and offers "Open in browser". Keep it that way: nothing
 may contact or require a deploy server or Tailscale until the user picks one,
 nothing is saved until they add one, and every deploy server's name and address
 stays user-editable. The maintainer's own address is only a clearable suggestion
 in the Add deploy server dialog, never a built-in one. A *deploy server* (where the
 pipeline runs) is not a *deploy target* (where a game is installed, `TARGET` in
 deploy.conf). User-visible text says "deploy server", never "Holocron" (the
-`holocron` identifiers, the legacy `connection`/`holocronURL` settings keys it
-migrates from, and the `/__holocron/` endpoints keep their names).
+`holocron` identifiers and the legacy `connection`/`holocronURL` settings keys it
+migrates from keep their names).
 
 `gui/` also holds a **headless web mode** (`gui/cmd/web`, `gui/web`, with the
 shared logic in `gui/backend`): the same frontend and backend served over HTTP

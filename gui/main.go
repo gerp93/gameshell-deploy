@@ -36,14 +36,12 @@ var appVersion = "0.0.0-dev"
 type App struct {
 	*backend.App
 	ctx context.Context
-	// shell is the "this computer / Holocron" connection choice (connection.go).
+	// shell is the "this computer / deploy server" scope (connection.go).
 	shell *connection.Shell
-	// stop ends the loop that keeps the switcher in a server's page.
-	stop chan struct{}
 }
 
 func NewApp() *App {
-	a := &App{stop: make(chan struct{})}
+	a := &App{}
 	a.initConnection()
 	a.App = backend.New(backend.Options{
 		Version: appVersion,
@@ -57,11 +55,6 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	go a.keepSwitcher(ctx, a.stop)
-}
-
-func (a *App) shutdown(context.Context) {
-	close(a.stop)
 }
 
 func main() {
@@ -78,13 +71,11 @@ func main() {
 		Height: 768,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
-			// Answers the connecting page's endpoints and, in Holocron mode,
-			// serves it instead of the bundled UI (see connection.go).
+			// Marks the start page with what it may frame (see connection.go).
 			Middleware: app.shell.Middleware,
 		},
 		Menu:       app.appMenu(),
 		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
 		OnDomReady: app.domReady,
 		Bind: []interface{}{
 			app,

@@ -116,11 +116,17 @@ const ProbeTimeout = 6 * time.Second
 // below 500 counts as reachable, even a refusal (403): the page itself explains
 // that. No cookies, credentials or identity are sent, only a plain GET.
 func Probe(ctx context.Context, rawURL string) error {
+	_, err := fetchHeaders(ctx, rawURL)
+	return err
+}
+
+// fetchHeaders is Probe that also returns the answer's headers.
+func fetchHeaders(ctx context.Context, rawURL string) (http.Header, error) {
 	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "gameshell-deploy-gui")
 	client := &http.Client{
@@ -130,13 +136,13 @@ func Probe(ctx context.Context, rawURL string) error {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New(Reason(err))
+		return nil, errors.New(Reason(err))
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 500 {
-		return fmt.Errorf("the server answered with HTTP %d (the web server behind it is probably down)", resp.StatusCode)
+		return nil, fmt.Errorf("the server answered with HTTP %d (the web server behind it is probably down)", resp.StatusCode)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // Reason turns a transport error into one plain sentence for the unreachable page.

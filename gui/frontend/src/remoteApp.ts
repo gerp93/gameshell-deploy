@@ -1,0 +1,178 @@
+import { OPEN_URL_MESSAGE, checkServer, openURL, selectScope, type ConnectionCheck, type ConnectionInfo, type SavedServer } from "./api";
+import { createAppControls } from "./appControls";
+import { createAppHeader } from "./appHeader";
+import { createSpinner } from "./spinner";
+import { createThemeSwitcher } from "./themeSwitcher";
+
+// The window when the scope is a deploy server: the same header and scope bar as
+// on this computer (appHeader.ts), and below it the server's own web UI in a
+// frame. Nothing is injected into the server's page, so the bar cannot be lost
+// and works however the page behaves.
+//
+// The frame is as tight as still works: scripts and the page's own origin (it
+// talks to its own server), no forms, popups, modals or top navigation, no
+// permissions but the clipboard (the log pane's Copy button). Its page has no
+// bridge to this app (Wails drops bridge messages from any other origin) and
+// this page's Content-Security-Policy (frame-src, set by the shell, see
+// connection/shell.go) lets it show the server's origin only, so a link inside it
+// cannot take the frame anywhere else.
+//
+// The server decides whether it may be framed: its web mode forbids that unless
+// started with -allow-desktop-app. The shell checks the server's headers first
+// (CheckServer) and, when framing is not allowed, says so and offers the page in
+// the default browser instead of leaving a blank frame.
+
+const RETRY_SECONDS = 15;
+const FRAME_LOAD_TIMEOUT_MS = 25_000;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function startRemoteApp(_info: ConnectionInfo, server: SavedServer): void {
+  const app = document.getElementById("app")!;
+  const origin = new URL(server.url).origin;
+
+  const browserButton = el("button", "secondary", "Open in browser");
+  browserButton.type = "button";
+  browserButton.title = "Open this deploy server's page in your default browser";
+  browserButton.onclick = () => void openURL(server.url);
+  const { versionLabel, updateButton } = createAppControls();
+  const header = createAppHeader([createThemeSwitcher(), browserButton, versionLabel, updateButton]);
+
+  const view = el("main", "remote-view");
+  const status = el("section", "remote-status");
+  const frame = el("iframe", "remote-frame");
+  frame.title = `Deploy server ${server.name}`;
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+  frame.setAttribute("allow", "clipboard-write");
+  frame.referrerPolicy = "no-referrer";
+  frame.hidden = true;
+  view.append(status, frame);
+  app.append(header, view);
+
+  let timer: number | undefined;
+  let loadTimer: number | undefined;
+  let attempt = 0;
+
+  const clearTimers = (): void => {
+    window.clearTimeout(timer);
+    window.clearTimeout(loadTimer);
+  };
+
+  const showStatus = (...nodes: Node[]): void => {
+    frame.hidden = true;
+    status.hidden = false;
+    status.replaceChildren(...nodes);
+  };
+
+  const button = (label: string, onclick: () => void, primary = false): HTMLButtonElement => {
+    const b = el("button", primary ? undefined : "secondary", label);
+    b.type = "button";
+    b.onclick = onclick;
+    return b;
+  };
+
+  const goLocal = (): void => {
+    void selectScope("local")
+      .then(() => window.location.assign("/"))
+      .catch((err) => window.alert(String(err?.message ?? err)));
+  };
+
+  const connecting = (): void => {
+    showStatus(el("h2", undefined, `Connecting to the deploy server ${server.name}…`), createSpinner("Checking the deploy server…"));
+  };
+
+  const unreachable = (res: ConnectionCheck): void => {
+    let left = RETRY_SECONDS;
+    const count = el("p", "dim");
+    const tick = (): void => {
+      count.textContent = `Trying again in ${left} s`;
+      if (left <= 0) {
+        connect();
+        return;
+      }
+      left--;
+      timer = window.setTimeout(tick, 1000);
+    };
+    showStatus(
+      el("h2", undefined, `Can't reach the deploy server ${server.name}`),
+      el("p", "addr", server.url),
+      el("p", "dim", res.error || "It did not answer."),
+      el(
+        "p",
+        "dim",
+        "Check that the deploy server is on and that this computer can reach it (for example, that Tailscale or your VPN is connected). " +
+          `This page tries again by itself every ${RETRY_SECONDS} seconds. To change the address, use the gear next to the scope bar above.`,
+      ),
+      count,
+      button("Try again now", connect, true),
+      button("This computer", goLocal),
+    );
+    tick();
+  };
+
+  const blocked = (res: ConnectionCheck): void => {
+    showStatus(
+      el("h2", undefined, `${server.name} can't be shown inside this app yet`),
+      el("p", "addr", server.url),
+      el(
+        "p",
+        undefined,
+        "The deploy server answers, but its web server does not allow its page to be shown in this app's window" +
+          (res.frameNote ? ` (${res.frameNote})` : "") +
+          ".",
+      ),
+      el(
+        "p",
+        "dim",
+        "Update the deploy server's web service to this app's version and start it with the --allow-desktop-app option " +
+          "(or set GAMESHELL_DEPLOY_ALLOW_DESKTOP_APP=1), then try again. Until then you can use it in your browser.",
+      ),
+      button("Open in browser", () => void openURL(server.url), true),
+      button("Try again now", connect),
+      button("This computer", goLocal),
+    );
+  };
+
+  const connect = (): void => {
+    clearTimers();
+    const mine = ++attempt;
+    connecting();
+    checkServer(server.id)
+      .then((res) => {
+        if (mine !== attempt) return;
+        if (!res.ok) return unreachable(res);
+        if (!res.canFrame) return blocked(res);
+        // Show the frame only once it has loaded; until then the status stays.
+        frame.onload = () => {
+          if (mine !== attempt) return;
+          window.clearTimeout(loadTimer);
+          status.hidden = true;
+          frame.hidden = false;
+          frame.focus();
+        };
+        loadTimer = window.setTimeout(() => {
+          if (mine === attempt) unreachable({ ...res, ok: false, error: "The page did not finish loading in time." });
+        }, FRAME_LOAD_TIMEOUT_MS);
+        frame.src = res.url;
+      })
+      .catch((err) => {
+        if (mine === attempt) unreachable({ ok: false, error: String(err?.message ?? err), url: server.url, canFrame: false });
+      });
+  };
+
+  // A framed web UI cannot open the default browser itself; it asks this page,
+  // which accepts that from its own frame and its server's origin only.
+  window.addEventListener("message", (e: MessageEvent) => {
+    if (e.source !== frame.contentWindow || e.origin !== origin) return;
+    const data = e.data as { type?: unknown; url?: unknown } | null;
+    if (!data || data.type !== OPEN_URL_MESSAGE || typeof data.url !== "string") return;
+    if (/^https?:\/\//i.test(data.url)) void openURL(data.url);
+  });
+
+  connect();
+}

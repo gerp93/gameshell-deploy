@@ -309,6 +309,15 @@ export const addServer = (name: string, url: string): Promise<ConnectionInfo> =>
 export const updateServer = (id: string, name: string, url: string): Promise<ConnectionInfo> =>
   Backend.UpdateServer(id, name, url) as Promise<ConnectionInfo>;
 export const removeServer = (id: string): Promise<ConnectionInfo> => Backend.RemoveServer(id) as Promise<ConnectionInfo>;
+/** What asking a saved server found: whether it answers and whether it allows being shown in a frame. */
+export interface ConnectionCheck {
+  ok: boolean;
+  error?: string;
+  url: string;
+  canFrame: boolean;
+  frameNote?: string;
+}
+export const checkServer = (id: string): Promise<ConnectionCheck> => Backend.CheckServer(id) as Promise<ConnectionCheck>;
 export const getVersion = (): Promise<string> => Backend.GetVersion();
 export const configuredSecretChecks =(opsDir: string, appName: string, envNames: string[]): Promise<string[]> =>
   Backend.ConfiguredSecretChecks(opsDir, appName, envNames);
@@ -336,10 +345,22 @@ export const listAvailableTiers = (opsDir: string, appName: string, region: stri
   Backend.ListAvailableTiers(opsDir, appName, region);
 export const listAvailableRegions = (opsDir: string, appName: string): Promise<RegionOption[]> =>
   Backend.ListAvailableRegions(opsDir, appName);
+/** The message a framed web UI posts to the desktop app's window to have a link opened in the default browser. */
+export const OPEN_URL_MESSAGE = "gsd:open-url";
+
 export const openURL = (url: string): Promise<void> => {
   if (!IS_WEB) return Backend.OpenURL(url);
+  if (!/^https?:\/\//i.test(url)) return Promise.resolve();
+  // Shown inside the desktop app's window (a frame under its scope bar): the
+  // frame has no way to open the default browser, so the window's page does it.
+  // Only that page, by its exact origin, gets the message.
+  const shell = window.parent !== window ? window.location.ancestorOrigins?.[0] : undefined;
+  if (shell) {
+    window.parent.postMessage({ type: OPEN_URL_MESSAGE, url }, shell);
+    return Promise.resolve();
+  }
   // The browser opens links itself; the server has no desktop to open them on.
-  if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer");
+  window.open(url, "_blank", "noopener,noreferrer");
   return Promise.resolve();
 };
 export const getBalance = (): Promise<BalanceResult> => Backend.GetBalance();
@@ -363,6 +384,11 @@ export const cancelRun = (appName: string): Promise<boolean> => Backend.CancelRu
 // end-to-end against a real tagged release.
 export const checkForUpdate = (): Promise<UpdateInfo> => Backend.CheckForUpdate();
 export const applyUpdate = (): Promise<void> => Backend.ApplyUpdate();
+
+/** The native menu's "Manage deploy servers…": open the scope bar's dialog, in whichever scope the window is. */
+export function onManageServers(handler: () => void): void {
+  EventsOn("manage-servers", handler);
+}
 
 export function onLog(event: "create:log" | "delete:log" | "redeploy:log", handler: (line: LogLine) => void): void {
   EventsOn(event, handler);

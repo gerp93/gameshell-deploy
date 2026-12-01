@@ -57,6 +57,12 @@ type Config struct {
 	Assets fs.FS
 	// AllowedLogins are the Tailscale logins allowed in. Required, non-empty.
 	AllowedLogins []string
+	// FrameAncestors are origins whose pages may show this UI in a frame, such as
+	// the desktop app's window (it draws the deploy server's UI under its own scope
+	// bar). Empty (the default) forbids framing altogether. Each must be an origin
+	// ("http://wails.localhost"), not a pattern. Everything else about who may use
+	// the server (the Tailscale login check) is unchanged.
+	FrameAncestors []string
 	// Logger receives one line per request (method, path, status, login — never
 	// a body or query string). Nil discards.
 	Logger *log.Logger
@@ -69,8 +75,10 @@ type Server struct {
 	methods map[string]reflect.Method
 	api     reflect.Value
 	index   []byte
-	static  http.Handler
-	mux     *http.ServeMux
+	// frameAncestors is the frame-ancestors source list: 'none' or the allowed origins.
+	frameAncestors string
+	static         http.Handler
+	mux            *http.ServeMux
 }
 
 // New builds a Server.
@@ -88,7 +96,21 @@ func New(cfg Config) (*Server, error) {
 		return nil, errors.New("web: at least one allowed Tailscale login is required")
 	}
 
-	s := &Server{cfg: cfg, allowed: allowed, methods: map[string]reflect.Method{}, api: reflect.ValueOf(cfg.API)}
+	s := &Server{cfg: cfg, allowed: allowed, methods: map[string]reflect.Method{}, api: reflect.ValueOf(cfg.API), frameAncestors: "'none'"}
+	var origins []string
+	for _, o := range cfg.FrameAncestors {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if strings.ContainsAny(o, " ;,'\"") || !strings.Contains(o, "://") || strings.ContainsAny(o[strings.Index(o, "://")+3:], "/*?#") {
+			return nil, fmt.Errorf("web: frame ancestor %q must be a plain origin such as http://wails.localhost", o)
+		}
+		origins = append(origins, o)
+	}
+	if len(origins) > 0 {
+		s.frameAncestors = strings.Join(origins, " ")
+	}
 	t := s.api.Type()
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)
@@ -133,10 +155,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	h := rec.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors "+s.frameAncestors+"; base-uri 'none'; form-action 'none'")
+	if s.frameAncestors == "'none'" {
+		// Browsers that ignore frame-ancestors still refuse framing. Left out when
+		// framing is allowed: X-Frame-Options cannot name an origin.
+		h.Set("X-Frame-Options", "DENY")
+	}
 
 	if r.URL.Path != "/healthz" && !s.loginAllowed(login) {
 		http.Error(rec, "forbidden: this service only answers requests that tailscale serve forwards for an allowed login", http.StatusForbidden)

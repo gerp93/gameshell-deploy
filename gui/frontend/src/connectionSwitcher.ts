@@ -2,6 +2,7 @@ import {
   IS_WEB,
   addServer,
   getConnection,
+  onManageServers,
   removeServer,
   selectScope,
   updateServer,
@@ -16,9 +17,10 @@ import {
 // choosing it makes the window show that server's own gameshell-deploy web UI
 // (for example one on a home server over Tailscale). Nothing is saved or
 // contacted until the user adds a server or picks one; the choice is remembered
-// across launches. While a server is shown, the page is the server's, so the
-// native Connection menu and a small floating switcher injected into that page
-// (see gui/connection/page.go) lead back here.
+// across launches. The bar is the same in every scope and in the same place: on
+// a server the rest of the window is that server's own web UI in a frame under
+// this header (see remoteApp.ts), so the bar is always this app's own. The native
+// Deploy server menu and Ctrl+Shift+L are extras.
 //
 // A few servers show as segments; many servers, or a narrow window, show the
 // same choices as a drop-down (see the .scope-* rules in style.css).
@@ -291,15 +293,16 @@ export function createConnectionSwitcher(): HTMLElement {
 
   // --- start-up ----------------------------------------------------------------
 
-  // The address #manage-servers (the menu's Manage servers…, or the floating
-  // switcher on a server's page) opens the list; it is then dropped from the
-  // address so a reload does not open it again.
+  // The native menu's "Manage deploy servers…" (an event) and the address
+  // #manage-servers open the list; the address is then dropped so a reload does
+  // not open it again.
   const handleHash = (): void => {
     if (window.location.hash !== MANAGE_HASH) return;
     history.replaceState(null, "", window.location.pathname + window.location.search);
     openManage();
   };
   window.addEventListener("hashchange", handleHash);
+  onManageServers(openManage);
 
   render();
   void getConnection()

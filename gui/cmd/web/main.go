@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"gameshell-deploy-gui/backend"
+	"gameshell-deploy-gui/connection"
 	"gameshell-deploy-gui/frontend"
 	"gameshell-deploy-gui/paths"
 	"gameshell-deploy-gui/settings"
@@ -39,6 +40,7 @@ const (
 	envNonLoopback = "GAMESHELL_DEPLOY_ALLOW_NON_LOOPBACK"
 	envOpsDir      = "GAMESHELL_DEPLOY_OPS_DIR"
 	envHome        = "GAMESHELL_DEPLOY_HOME"
+	envDesktopApp  = "GAMESHELL_DEPLOY_ALLOW_DESKTOP_APP"
 )
 
 func main() {
@@ -62,6 +64,7 @@ func run(args []string) error {
 	nonLoopback := fs.Bool("allow-non-loopback", os.Getenv(envNonLoopback) == "1", "permit listening on a non-loopback address ($"+envNonLoopback+"=1). Anyone who can reach that address can forge the login header, so only do this on a network that is itself trusted")
 	opsDir := fs.String("ops-dir", os.Getenv(envOpsDir), "folder holding create.sh, delete.sh, templates/ and deploy.conf.template ($"+envOpsDir+"); default: found above this executable")
 	home := fs.String("home", os.Getenv(envHome), "data folder for games/ and settings.json ($"+envHome+"); default: games/ inside -ops-dir, settings in the user config dir")
+	desktopApp := fs.Bool("allow-desktop-app", os.Getenv(envDesktopApp) == "1", "let the gameshell-deploy desktop app show this web UI inside its window, under its own scope bar ($"+envDesktopApp+"=1). It adds the app's origins to frame-ancestors; every other page is still refused, and the Tailscale login check is unchanged")
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -120,7 +123,12 @@ func run(args []string) error {
 		OpsDir:  ops,
 	})
 	logger := log.New(os.Stderr, "", log.LstdFlags)
-	srv, err := web.New(web.Config{API: app, Hub: hub, Assets: assets, AllowedLogins: allowed, Logger: logger})
+	var frameAncestors []string
+	if *desktopApp {
+		frameAncestors = connection.ShellOrigins
+		logger.Printf("the desktop app may show this UI in a frame (%s)", strings.Join(frameAncestors, ", "))
+	}
+	srv, err := web.New(web.Config{API: app, Hub: hub, Assets: assets, AllowedLogins: allowed, FrameAncestors: frameAncestors, Logger: logger})
 	if err != nil {
 		return err
 	}
