@@ -358,14 +358,20 @@ func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
 		updated, _ := info.Active()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": updated.URL})
 	case "switch": // the switcher injected into a server's page navigates the window here
-		// A page the server serves can only change the scope while the window
-		// really is on a server's page, and only to a scope that exists. Either
-		// way the window ends up on the start page, which shows whatever scope is
-		// active (so a refused or stale request just brings the window home).
+		// Going home (this computer) is always allowed, whatever the shell thinks
+		// the window shows: a way back must never be refused, and it contacts
+		// nothing. Switching to another saved server can only be asked for while the
+		// window really is on a server's page. Either way the window ends up on the
+		// start page, which shows whatever scope is active (so a refused or stale
+		// request just brings the window home to the current scope).
 		w.Header().Set("Cache-Control", "no-store")
 		dest := "/"
-		if s.RemoteActive() {
-			if _, err := s.Select(r.URL.Query().Get("s")); err == nil {
+		target := r.URL.Query().Get("s")
+		if target == "" {
+			target = ScopeLocal
+		}
+		if target == ScopeLocal || s.RemoteActive() {
+			if _, err := s.Select(target); err == nil {
 				s.cfg.OnChange()
 				if r.URL.Query().Get("manage") == "1" {
 					dest = "/#manage-servers"

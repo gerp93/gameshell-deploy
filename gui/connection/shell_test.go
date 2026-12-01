@@ -379,25 +379,42 @@ func TestURLEndpointEditsTheActiveServer(t *testing.T) {
 	}
 }
 
-func TestSwitchEndpointOnlyFromTheRemotePage(t *testing.T) {
+func TestSwitchEndpointRules(t *testing.T) {
 	r := newRig(twoServers())
 
-	// Before the window reached the server's page: nothing changes, the window is
-	// just brought home to the start page.
-	w := r.do("GET", "/__holocron/switch?s=local", "")
+	// Before the window reached the server's page, a request to switch to another
+	// server changes nothing: the window is just brought to the start page.
+	w := r.do("GET", "/__holocron/switch?s=b", "")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Errorf("switch before landing: %d %q", w.Code, w.Header().Get("Location"))
 	}
 	if r.shell.Scope() != "a" || r.store.saves != 0 {
-		t.Error("a switch request while the window is not on a server's page must change nothing")
+		t.Error("a switch to another server while the window is not on a server's page must change nothing")
 	}
 
+	// Going home is never refused, whatever the shell thinks the window shows.
+	w = r.do("GET", "/__holocron/switch?s=local", "")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || !r.shell.Info().Local() || r.store.st.ActiveScope != "" {
+		t.Errorf("going home before landing: %d %q scope=%s", w.Code, w.Header().Get("Location"), r.shell.Scope())
+	}
+	if r.changed != 1 {
+		t.Errorf("the menu must be told, got %d", r.changed)
+	}
+	// An empty target also means home.
+	r.do("POST", "/__holocron/scope", `{"scope":"a"}`)
+	r.do("GET", "/__holocron/switch", "")
+	if !r.shell.Info().Local() {
+		t.Error("no target means this computer")
+	}
+
+	r.do("POST", "/__holocron/scope", `{"scope":"a"}`)
 	r.do("POST", "/__holocron/probe", "{}") // the window landed on server a
+	before := r.changed
 	w = r.do("GET", "/__holocron/switch?s=b", "")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || r.shell.Scope() != "b" || r.store.st.ActiveScope != "b" {
 		t.Errorf("switch to another server: %d %q scope=%s", w.Code, w.Header().Get("Location"), r.shell.Scope())
 	}
-	if r.changed != 1 {
+	if r.changed != before+1 {
 		t.Errorf("the menu must be told, got %d", r.changed)
 	}
 
@@ -407,17 +424,17 @@ func TestSwitchEndpointOnlyFromTheRemotePage(t *testing.T) {
 		t.Errorf("switch to this computer with the server list: %q local=%v", w.Header().Get("Location"), r.shell.Info().Local())
 	}
 
-	// An unknown scope is ignored, and the mark that lets the page change the
-	// scope is gone once the scope changed: a second beacon does nothing.
+	// An unknown scope is ignored, and the mark that lets the page change to
+	// another server is gone once the scope changed: a second beacon does nothing.
 	r.do("POST", "/__holocron/scope", `{"scope":"a"}`)
 	r.do("POST", "/__holocron/probe", "{}")
 	if w = r.do("GET", "/__holocron/switch?s=nope", ""); w.Header().Get("Location") != "/" || r.shell.Scope() != "a" {
 		t.Errorf("unknown scope: %q scope=%s", w.Header().Get("Location"), r.shell.Scope())
 	}
 	r.do("GET", "/__holocron/switch?s=b", "")
-	r.do("GET", "/__holocron/switch?s=local", "")
+	r.do("GET", "/__holocron/switch?s=a", "")
 	if r.shell.Scope() != "b" {
-		t.Errorf("once the window left the server's page it cannot switch again, scope=%s", r.shell.Scope())
+		t.Errorf("once the window left the server's page it cannot switch to another server again, scope=%s", r.shell.Scope())
 	}
 }
 

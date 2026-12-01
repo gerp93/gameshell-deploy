@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -37,10 +38,12 @@ type App struct {
 	ctx context.Context
 	// shell is the "this computer / Holocron" connection choice (connection.go).
 	shell *connection.Shell
+	// stop ends the loop that keeps the switcher in a server's page.
+	stop chan struct{}
 }
 
 func NewApp() *App {
-	a := &App{}
+	a := &App{stop: make(chan struct{})}
 	a.initConnection()
 	a.App = backend.New(backend.Options{
 		Version: appVersion,
@@ -54,10 +57,20 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	go a.keepSwitcher(ctx, a.stop)
+}
+
+func (a *App) shutdown(context.Context) {
+	close(a.stop)
 }
 
 func main() {
 	app := NewApp()
+	if connection.WantsLocal(os.Args[1:]) {
+		// The way out of a deploy server page that shows no switcher: start on this
+		// computer and remember it. A failure to save still starts on this computer.
+		_, _ = app.shell.Select(connection.ScopeLocal)
+	}
 
 	err := wails.Run(&options.App{
 		Title:  "gameshell-deploy",
@@ -71,6 +84,7 @@ func main() {
 		},
 		Menu:       app.appMenu(),
 		OnStartup:  app.startup,
+		OnShutdown: app.shutdown,
 		OnDomReady: app.domReady,
 		Bind: []interface{}{
 			app,

@@ -207,15 +207,35 @@ server (or from this computer) to DigitalOcean or to some other host.
   (which had one, as `connection` and `holocronURL`) is converted on the first
   change: that address becomes a saved deploy server named after its host,
   selected if the window was connected to it.
-- **Moving around.** While a deploy server is shown the window is its own page,
-  so two things lead back. The menu bar has **Deploy server** with **This
-  computer** and every saved deploy server (the current one checked), **Manage
-  deploy servers…** and **Reload / reconnect** (Ctrl+R). And a small floating
-  switch is added to the deploy server's page, top right: one pill with its name
-  that opens the same list and can be minimised to a tiny tab (remembered per
-  server). It works without any bridge to this app: choosing an entry navigates
-  the window to the app's own `/__holocron/switch` address, which changes the
-  scope and shows the start page.
+- **Moving around, and getting back.** While a deploy server is shown the window
+  is its own page, so the app never relies on that page to offer the way back.
+  Several ways lead to **This computer**, from most to least dependent on the
+  page (the first three do not depend on it at all):
+  1. **Ctrl+Shift+L.** A native shortcut the window handles itself, on any page,
+     even one that grabs the keyboard.
+  2. **Deploy server → This computer** in the menu bar (the saved deploy servers
+     are listed below it, the current one checked, then **Manage deploy
+     servers…** and **Reload / reconnect**, Ctrl+R). **Help → Getting back to this
+     computer…** shows these steps.
+  3. **The title bar.** It names the deploy server and says
+     "Ctrl+Shift+L = this computer".
+  4. **A floating switch on the deploy server's page**, top right: a **← This
+     computer** button plus a pill with the deploy server's name that opens the
+     list of choices (and **Minimize**, forgotten when the page reloads, so it
+     cannot stay hidden). The app adds it to every page the deploy server serves
+     and checks every few seconds that it is still there, so it survives a
+     single-page app changing route or replacing its whole body. Ctrl+Shift+L
+     works in the page too. It needs no bridge to this app: choosing an entry
+     navigates the window to the app's own `/__holocron/switch` address, which
+     changes the scope and shows the start page. Going to **This computer** is
+     never refused.
+  5. **Start the app with `--local`** (for example `gameshell-deploy-gui.exe
+     --local`, or a shortcut whose target ends in ` --local`). It starts on this
+     computer and remembers that.
+  6. **Edit the settings file** with the app closed: remove the `activeScope`
+     line from `settings.json` (Windows `%APPDATA%\gameshell-deploy-gui\`,
+     macOS `~/Library/Application Support/gameshell-deploy-gui/`, Linux
+     `~/.config/gameshell-deploy-gui/`).
 - **What the window does.** It checks that the chosen deploy server answers (a
   plain GET, no cookies or credentials), then navigates the window to its page.
   The page is the deploy server's own and gets none of this app's Go methods
