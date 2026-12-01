@@ -2,7 +2,7 @@
 ################################################################################
 # Create a Digital Ocean instance of a gameshell-framework game.
 #
-# Usage:  ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--yes]
+# Usage:  ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--target=TARGET] [--yes]
 #         ./create.sh APP_NAME --list-tiers [--region=SLUG]
 #         ./create.sh APP_NAME --list-regions
 #         ./create.sh --list-ssh-keys
@@ -23,6 +23,12 @@
 #                   DROPLET_REGION, without editing the tracked config. Also
 #                   applies to --list-tiers, so a caller can check tiers for
 #                   a region before committing to it.
+#   --target=TARGET deploy to digitalocean or holocron instead of deploy.conf's
+#                   TARGET, for this run only — like --region, the tracked
+#                   config is never rewritten. The chosen target's own
+#                   deploy.conf values still apply (HOLOCRON_HOST_PORT is
+#                   required for holocron). delete.sh/redeploy.sh/funnel.sh
+#                   don't take it: they follow deploy.conf's TARGET.
 #   --yes           auto-confirm the fork-sync push prompt
 #   These flags exist so GUI wrappers can drive this script non-interactively;
 #   omit any of them and the matching prompt below still runs as normal.
@@ -111,6 +117,7 @@ print_local_do_ssh_keys() {
 SSH_KEY_NAME_FLAG=""
 PRICE_TIER_FLAG=""
 REGION_FLAG=""
+TARGET_FLAG=""
 AUTO_YES=0
 LIST_TIERS=0
 LIST_REGIONS=0
@@ -121,6 +128,7 @@ for arg in "$@"; do
 		--ssh-key=*) SSH_KEY_NAME_FLAG="${arg#*=}" ;;
 		--tier=*) PRICE_TIER_FLAG="${arg#*=}" ;;
 		--region=*) REGION_FLAG="${arg#*=}" ;;
+		--target=*) TARGET_FLAG="${arg#*=}" ;;
 		--yes) AUTO_YES=1 ;;
 		--list-tiers) LIST_TIERS=1 ;;
 		--list-regions) LIST_REGIONS=1 ;;
@@ -141,7 +149,7 @@ if [ "$LIST_SSH_KEYS" -eq 1 ]; then
 	exit 0
 fi
 
-: "${APP_NAME_ARG:?Usage: ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--yes] [--list-tiers] [--list-regions]}"
+: "${APP_NAME_ARG:?Usage: ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--target=TARGET] [--yes] [--list-tiers] [--list-regions]}"
 # games/ normally sits beside this script; GAMESHELL_DEPLOY_GAMES_DIR (set by the
 # web UI) moves it, so per-game state can live apart from the install.
 GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
@@ -252,12 +260,18 @@ source "$CONFIG_PATH"
 # Left unset, nothing below this block changes.
 
 TARGET="${TARGET:-digitalocean}"
+# --target overrides deploy.conf for this run only, same as --region below: the
+# tracked config is never rewritten, so a one-off deploy elsewhere doesn't
+# silently become the game's permanent target.
+if [[ -n "$TARGET_FLAG" ]]; then
+	TARGET="$TARGET_FLAG"
+fi
 if [[ "$TARGET" == "holocron" ]]; then
 	# shellcheck source=targets/holocron.sh
 	source "$OPS_DIR/targets/holocron.sh"
 	holocron_create
 elif [[ "$TARGET" != "digitalocean" ]]; then
-	echo "Unknown TARGET in $CONFIG_PATH: $TARGET (use digitalocean or holocron)"
+	echo "Unknown TARGET: $TARGET (use digitalocean or holocron; set it in $CONFIG_PATH or pass --target)"
 	exit 1
 fi
 

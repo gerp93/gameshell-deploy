@@ -259,6 +259,9 @@ export interface CreateRequest {
   // Empty means "use deploy.conf's DROPLET_REGION"; otherwise overrides it
   // for this deploy only.
   region: string;
+  // Empty means "use deploy.conf's TARGET"; "digitalocean" or "holocron"
+  // overrides it for this deploy only (never written back to deploy.conf).
+  target: string;
   autoYes: boolean;
   sqlUser: string;
   sqlPassword: string;
@@ -351,6 +354,10 @@ export const saveDeployConf = (opsDir: string, appName: string, conf: DeployConf
   Backend.SaveDeployConf(opsDir, appName, conf as never);
 
 export const runPreflightChecks = (): Promise<PreflightResult> => Backend.RunPreflightChecks();
+// The home-server ssh check on its own: the Prerequisites bar only runs it for
+// games saved as TARGET=holocron, so a deploy-time override to the home server
+// asks for it directly.
+export const checkHomeServer = (): Promise<CheckResult> => Backend.CheckHomeServer() as Promise<CheckResult>;
 export const listSSHKeys = (opsDir: string): Promise<string[]> => Backend.ListSSHKeys(opsDir);
 export const listAvailableTiers = (opsDir: string, appName: string, region: string): Promise<TierOption[]> =>
   Backend.ListAvailableTiers(opsDir, appName, region);

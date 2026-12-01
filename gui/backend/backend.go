@@ -682,11 +682,47 @@ func (a *App) OpenURL(rawURL string) error {
 // server's address and ssh program for a TARGET=holocron game, nothing for a
 // DigitalOcean one (or a game without a deploy.conf).
 func (a *App) scriptEnvFor(opsDir, game string) ([]string, error) {
+	return a.scriptEnvForTarget(opsDir, game, "")
+}
+
+// scriptEnvForTarget is scriptEnvFor for a run whose target was overridden on
+// the Deploy tab ("" keeps deploy.conf's TARGET). It also refuses an override
+// the chosen target can't run with — an unknown name, or the home server for a
+// game with no HOLOCRON_HOST_PORT — so the operator gets that reason up front
+// (in web mode the browser's value is not trusted either) instead of a script
+// error partway in. The override is never written back to deploy.conf.
+func (a *App) scriptEnvForTarget(opsDir, game, override string) ([]string, error) {
+	override = strings.TrimSpace(override)
 	res, err := a.LoadDeployConf(opsDir, game)
-	if err != nil || !res.Found || !res.Conf.IsHolocron() {
+	if override != "" {
+		if override != "digitalocean" && override != "holocron" {
+			return nil, fmt.Errorf("unknown target %q (use digitalocean or holocron)", override)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if res.Found {
+			if errs := deployconf.ValidateTarget(res.Conf, override); len(errs) > 0 {
+				return nil, fmt.Errorf("can't deploy to %s: %s. Fix it in the Config tab (Save), or pick the other target", override, strings.Join(errs, "; "))
+			}
+		}
+	}
+	holocronRun := res.Conf.IsHolocron()
+	if override != "" {
+		holocronRun = override == "holocron"
+	}
+	if err != nil || !res.Found || !holocronRun {
 		return nil, nil
 	}
 	return holocron.ScriptEnv()
+}
+
+// CheckHomeServer is the home-server prerequisite check (ssh to the box) on its
+// own, for the Deploy tab when the operator picks the home server for a game
+// that is saved as DigitalOcean: the Prerequisites bar only runs it for games
+// whose deploy.conf says holocron.
+func (a *App) CheckHomeServer() preflight.CheckResult {
+	return preflight.CheckHolocronBox()
 }
 
 // holocronLANURL is the address a home-server game is reachable at on the home
@@ -879,7 +915,8 @@ func (a *App) RunCreate(req scriptrunner.CreateRequest) {
 	}
 	emit := a.emitterFor(values...)
 	go func() {
-		env, err := a.scriptEnvFor(req.OpsDir, req.AppName)
+		req.Target = strings.TrimSpace(req.Target)
+		env, err := a.scriptEnvForTarget(req.OpsDir, req.AppName, req.Target)
 		if err != nil {
 			emit.EmitExit("create:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
 			return

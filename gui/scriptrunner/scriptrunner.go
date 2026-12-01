@@ -65,7 +65,12 @@ type CreateRequest struct {
 	Tier       string `json:"tier"`
 	// Region is optional and overrides deploy.conf's DROPLET_REGION for this
 	// deploy only (create.sh never rewrites the tracked config).
-	Region        string `json:"region"`
+	Region string `json:"region"`
+	// Target is optional and overrides deploy.conf's TARGET ("digitalocean" or
+	// "holocron") for this deploy only, via create.sh --target. Empty keeps
+	// the saved target. delete.sh/redeploy.sh have no such flag: they follow
+	// deploy.conf.
+	Target        string `json:"target"`
 	AutoYes       bool   `json:"autoYes"`
 	SQLUser       string `json:"sqlUser"`
 	SQLPassword   string `json:"sqlPassword"`
@@ -120,9 +125,8 @@ var (
 	runningCmds = map[string]platform.Cmd{}
 )
 
-// RunCreate runs create.sh to completion, streaming output via emit under
-// the "create:log" / "create:exit" events (each tagged with req.AppName).
-func RunCreate(req CreateRequest, emit Emitter) error {
+// createArgs is create.sh's argument list for req.
+func createArgs(req CreateRequest) []string {
 	args := []string{req.AppName}
 	if req.SSHKeyName != "" {
 		args = append(args, "--ssh-key="+req.SSHKeyName)
@@ -133,9 +137,19 @@ func RunCreate(req CreateRequest, emit Emitter) error {
 	if req.Region != "" {
 		args = append(args, "--region="+req.Region)
 	}
+	if req.Target != "" {
+		args = append(args, "--target="+req.Target)
+	}
 	if req.AutoYes {
 		args = append(args, "--yes")
 	}
+	return args
+}
+
+// RunCreate runs create.sh to completion, streaming output via emit under
+// the "create:log" / "create:exit" events (each tagged with req.AppName).
+func RunCreate(req CreateRequest, emit Emitter) error {
+	args := createArgs(req)
 	env := []string{
 		"DEPLOY_SQL_USER=" + req.SQLUser,
 		"DEPLOY_SQL_PASSWORD=" + req.SQLPassword,

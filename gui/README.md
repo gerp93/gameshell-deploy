@@ -114,7 +114,14 @@ SSH key, secrets as ✓ set / ✗ not set…) are shown above the log.
 A game's **Config** tab has a **TARGET** choice: Digital Ocean (the default) or
 **Home server**. Choosing the home server swaps the droplet fields for
 `HOLOCRON_HOST_PORT`, `HOLOCRON_FUNNEL_PORT`, `HOLOCRON_BIND`, `HOLOCRON_CPUS`
-and `HOLOCRON_MEMORY` (see `targets/holocron.sh`). For such a game:
+and `HOLOCRON_MEMORY` (see `targets/holocron.sh`). The **Deploy** tab shows the
+same choice, preselected from the saved one, so you can deploy somewhere else
+for just that run (it passes `create.sh --target=` and never writes
+`deploy.conf`). It checks that `HOLOCRON_HOST_PORT` is set and the home server
+answers over ssh before it lets you deploy there. The **Manage** tab (status,
+Redeploy, Teardown) still follows the *saved* target, so set TARGET in Config
+and save if you want to manage a deployment made with the override. For a
+game saved for the home server:
 
 - **Deploy** asks only for the extra API keys and the GPG passphrase (no ssh
   key, region, price tier or SQL user: the box makes its own database

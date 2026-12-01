@@ -268,6 +268,23 @@ func (c DeployConf) IsHolocron() bool {
 	return strings.TrimSpace(c.Target) == "holocron"
 }
 
+// ValidateTarget checks that conf can be deployed to target ("digitalocean" or
+// "holocron"; blank means digitalocean). It is what Validate runs for conf's own
+// TARGET, and what a deploy-time target override is checked with, so picking
+// the home server on the Deploy tab for a game saved as DigitalOcean reports a
+// missing HOLOCRON_HOST_PORT before anything runs.
+func ValidateTarget(conf DeployConf, target string) []string {
+	var errs []string
+	switch strings.TrimSpace(target) {
+	case "", "digitalocean":
+	case "holocron":
+		validateHolocron(&errs, conf)
+	default:
+		errs = append(errs, "TARGET must be digitalocean or holocron (or blank for digitalocean)")
+	}
+	return errs
+}
+
 // MaxUptime returns conf's MAX_UPTIME_HOURS as a number of hours, or 0 when it
 // is blank or not a positive whole number (no limit).
 func (c DeployConf) MaxUptime() int {
@@ -348,13 +365,7 @@ func Validate(conf DeployConf) []string {
 	requireNonEmpty(&errs, "HTTP_PORT", conf.HTTPPort)
 	requireNonEmpty(&errs, "GIT_REPO", conf.GitRepo)
 
-	switch strings.TrimSpace(conf.Target) {
-	case "", "digitalocean":
-	case "holocron":
-		validateHolocron(&errs, conf)
-	default:
-		errs = append(errs, "TARGET must be digitalocean or holocron (or blank for digitalocean)")
-	}
+	errs = append(errs, ValidateTarget(conf, conf.Target)...)
 
 	if conf.HTTPPort != "" {
 		if _, err := strconv.Atoi(conf.HTTPPort); err != nil {
