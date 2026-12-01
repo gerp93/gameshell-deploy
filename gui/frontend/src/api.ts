@@ -71,17 +71,27 @@ export interface Settings {
   lastAppName: string;
   theme: string;
   rememberSecrets: boolean;
-  // "" / "local" (this computer) or "holocron"; see connectionSwitcher.ts.
+  // The saved servers and the active scope ("" / "local" or a server id); see
+  // connectionSwitcher.ts. connection/holocronURL are the old single-server keys.
+  servers?: SavedServer[];
+  activeScope?: string;
   connection: string;
   holocronURL: string;
 }
 
-// The desktop window's connection choice (desktop shell only; the web UI is
-// already the Holocron's page and has no such choice).
+// One saved server: a stable id, the name shown in the UI, its web UI address.
+export interface SavedServer {
+  id: string;
+  name: string;
+  url: string;
+}
+
+// The desktop window's scope (desktop shell only; the web UI is already a
+// server's page and has no such choice): "local" or the id of a saved server.
 export interface ConnectionInfo {
-  mode: "local" | "holocron";
-  holocronURL: string;
-  defaultURL: string;
+  scope: string;
+  servers: SavedServer[];
+  suggested: SavedServer; // offered, clearable, in the Add server dialog; never saved on its own
 }
 
 export interface SecretsBundle {
@@ -293,8 +303,12 @@ export const checkExtraSecret = (
 export const testSecretCheck = (spec: string, value: string): Promise<SecretCheckResult> =>
   Backend.TestSecretCheck(spec, value) as Promise<SecretCheckResult>;
 export const getConnection = (): Promise<ConnectionInfo> => Backend.GetConnection() as Promise<ConnectionInfo>;
-export const setConnection = (mode: "local" | "holocron", url: string): Promise<ConnectionInfo> =>
-  Backend.SetConnection(mode, url) as Promise<ConnectionInfo>;
+export const selectScope = (scope: string): Promise<ConnectionInfo> => Backend.SelectScope(scope) as Promise<ConnectionInfo>;
+export const addServer = (name: string, url: string): Promise<ConnectionInfo> =>
+  Backend.AddServer(name, url) as Promise<ConnectionInfo>;
+export const updateServer = (id: string, name: string, url: string): Promise<ConnectionInfo> =>
+  Backend.UpdateServer(id, name, url) as Promise<ConnectionInfo>;
+export const removeServer = (id: string): Promise<ConnectionInfo> => Backend.RemoveServer(id) as Promise<ConnectionInfo>;
 export const getVersion = (): Promise<string> => Backend.GetVersion();
 export const configuredSecretChecks =(opsDir: string, appName: string, envNames: string[]): Promise<string[]> =>
   Backend.ConfiguredSecretChecks(opsDir, appName, envNames);

@@ -943,7 +943,7 @@ html.web .desktop-only {
   }
 }
 
-/* --- connection dialog (desktop shell: optionally show a Holocron web UI) --- */
+/* --- connection dialog (desktop shell: optionally show a server web UI) --- */
 
 .connection-dialog {
   max-width: 520px;
@@ -993,4 +993,117 @@ html.web .desktop-only {
 
 .connection-dialog .spacer {
   flex: 1;
+}
+
+/* --- scope switcher (header) and server list ------------------------------ */
+
+.scope-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.scope-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.scope-segment {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+.scope-segment + .scope-segment {
+  border-left: 1px solid var(--border);
+}
+
+.scope-segment:hover:not(.active) {
+  background: var(--bg-hover);
+}
+
+.scope-segment.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: default;
+}
+
+.scope-segment.add {
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+/* The drop-down shows instead of the segments when there are many servers or
+   the window is narrow. */
+.scope-select {
+  display: none;
+  max-width: 14rem;
+}
+
+.scope-switcher.many .scope-seg {
+  display: none;
+}
+
+.scope-switcher.many .scope-select {
+  display: inline-block;
+}
+
+@media (max-width: 1100px) {
+  .scope-seg {
+    display: none;
+  }
+
+  .scope-select {
+    display: inline-block;
+  }
+}
+
+.scope-gear {
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
+}
+
+.scope-gear[hidden] {
+  display: none;
+}
+
+.server-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.server-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border, #6b7488);
+}
+
+.server-list .server-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.server-list .server-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+
+.server-list .dim {
+  opacity: 0.7;
 }

@@ -1,99 +1,316 @@
-import { IS_WEB, getConnection, setConnection } from "./api";
+import {
+  IS_WEB,
+  addServer,
+  getConnection,
+  removeServer,
+  selectScope,
+  updateServer,
+  type ConnectionInfo,
+  type SavedServer,
+} from "./api";
 
-// An optional extra: instead of running here, this window can show the
-// gameshell-deploy web UI that someone hosts on a server (for example on a
-// home server over Tailscale). The app works fully on its own without it: this
-// computer is the default, nothing is contacted until an address is confirmed
-// here, and the choice is remembered. Once on the server's page, the Connection
-// menu (title bar) leads back to this computer.
+// The scope switcher in the header: [ This computer | Server A | Server B ].
 //
-// Desktop shell only. In a browser the page already is the server's.
+// The app works fully on its own: "This computer" is the default scope and is
+// always the one this (bundled) page shows. Each saved server is another scope:
+// choosing it makes the window show that server's own gameshell-deploy web UI
+// (for example one on a home server over Tailscale). Nothing is saved or
+// contacted until the user adds a server or picks one; the choice is remembered
+// across launches. While a server is shown, the page is the server's, so the
+// native Connection menu and a small floating switcher injected into that page
+// (see gui/connection/page.go) lead back here.
+//
+// A few servers show as segments; many servers, or a narrow window, show the
+// same choices as a drop-down (see the .scope-* rules in style.css).
+//
+// Desktop shell only. In a browser the page already is a server's.
+
+const MANAGE_HASH = "#manage-servers";
+const SEGMENTS_MAX = 3; // more saved servers than this are shown as a drop-down
+
+const ADD_VALUE = "\u0000add";
+const MANAGE_VALUE = "\u0000manage";
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 export function createConnectionSwitcher(): HTMLElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "secondary desktop-only";
-  button.textContent = "Connect to a server…";
-  button.title = "Optional: show a gameshell-deploy web UI that you host on a server, instead of running here.";
-  if (IS_WEB) return button;
+  const wrap = el("span", "scope-switcher desktop-only");
+  if (IS_WEB) return wrap;
 
-  const dialog = document.createElement("dialog");
-  dialog.className = "connection-dialog";
-  dialog.innerHTML = `
-    <form method="dialog">
-      <h2>Connect to a server (optional)</h2>
-      <p>gameshell-deploy works on its own: it runs the deploy scripts on this computer, and nothing here needs a server.</p>
-      <p>If you also run the gameshell-deploy <em>web</em> UI on a server of yours (for example a home server, reached over
-      Tailscale), this window can show that instead. Only the page itself is loaded: nothing is stored or sent, and the server
-      checks who you are on its own. To come back, use <strong>Connection &rarr; This computer</strong> in the menu bar.</p>
-      <label>Web UI address
-        <input type="text" id="connection-url" spellcheck="false" autocomplete="off" placeholder="https://your-server.example.ts.net:8101" />
-      </label>
-      <p class="connection-error" role="alert"></p>
-      <div class="connection-actions">
-        <button type="button" class="secondary" data-act="clear">Clear</button>
-        <span class="spacer"></span>
-        <button type="button" class="secondary" data-act="cancel">Cancel</button>
-        <button type="button" data-act="connect">Connect</button>
-      </div>
-    </form>`;
-  const input = dialog.querySelector<HTMLInputElement>("#connection-url")!;
-  const error = dialog.querySelector<HTMLElement>(".connection-error")!;
-  const connect = dialog.querySelector<HTMLButtonElement>('[data-act="connect"]')!;
-  const clear = dialog.querySelector<HTMLButtonElement>('[data-act="clear"]')!;
-  const cancel = dialog.querySelector<HTMLButtonElement>('[data-act="cancel"]')!;
+  let info: ConnectionInfo = { scope: "local", servers: [], suggested: { id: "", name: "", url: "" } };
 
-  const refresh = (): void => {
-    connect.disabled = input.value.trim() === "";
-  };
-  input.oninput = refresh;
-  clear.onclick = () => {
-    input.value = "";
-    error.textContent = "";
-    refresh();
-    input.focus();
-  };
-  cancel.onclick = () => dialog.close();
-  connect.onclick = () => {
-    error.textContent = "";
-    connect.disabled = true;
-    void setConnection("holocron", input.value.trim())
+  const group = el("div", "scope-seg");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Where gameshell-deploy runs");
+  const select = el("select", "scope-select");
+  select.setAttribute("aria-label", "Where gameshell-deploy runs");
+  const gear = el("button", "secondary scope-gear", "⚙");
+  gear.type = "button";
+  gear.title = "Manage servers…";
+  gear.setAttribute("aria-label", "Manage servers");
+
+  const manageDialog = el("dialog", "connection-dialog");
+  const editDialog = el("dialog", "connection-dialog");
+  wrap.append(group, select, gear, manageDialog, editDialog);
+
+  // --- switching ---------------------------------------------------------
+
+  const switchTo = (scope: string): void => {
+    if (scope === info.scope) return;
+    void selectScope(scope)
       .then(() => {
-        // The start page decides what to show for the saved mode: the page that
-        // checks the server and goes there.
+        // The start page decides what to show for the saved scope: the page
+        // that checks the server and goes there.
         window.location.assign("/");
       })
-      .catch((err) => {
-        error.textContent = String(err?.message ?? err);
-        refresh();
-      });
+      .catch((err) => window.alert(String(err?.message ?? err)));
   };
-  input.onkeydown = (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      if (!connect.disabled) connect.click();
+
+  const render = (): void => {
+    wrap.classList.toggle("many", info.servers.length > SEGMENTS_MAX);
+
+    group.replaceChildren();
+    const segment = (label: string, active: boolean, onclick: () => void, extra = ""): void => {
+      const b = el("button", `scope-segment${active ? " active" : ""}${extra}`, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(active));
+      b.title = label;
+      b.onclick = onclick;
+      group.appendChild(b);
+    };
+    segment("This computer", info.scope === "local", () => switchTo("local"));
+    for (const sv of info.servers) segment(sv.name, info.scope === sv.id, () => switchTo(sv.id));
+    if (info.servers.length === 0) segment("Add server…", false, () => openEdit(null), " add");
+
+    select.replaceChildren();
+    const option = (value: string, label: string): void => {
+      const o = el("option", undefined, label);
+      o.value = value;
+      select.appendChild(o);
+    };
+    option("local", "This computer");
+    for (const sv of info.servers) option(sv.id, sv.name);
+    option(ADD_VALUE, "Add server…");
+    if (info.servers.length > 0) option(MANAGE_VALUE, "Manage servers…");
+    select.value = info.scope;
+
+    gear.hidden = info.servers.length === 0;
+    if (manageDialog.open) renderManage();
+  };
+
+  select.onchange = () => {
+    const v = select.value;
+    select.value = info.scope; // the dialogs below do not change the scope by themselves
+    if (v === ADD_VALUE) openEdit(null);
+    else if (v === MANAGE_VALUE) openManage();
+    else switchTo(v);
+  };
+  gear.onclick = () => openManage();
+
+  // --- manage servers ------------------------------------------------------
+
+  function renderManage(): void {
+    manageDialog.replaceChildren();
+    const form = el("form");
+    form.method = "dialog";
+    form.appendChild(el("h2", undefined, "Servers"));
+    form.appendChild(
+      el(
+        "p",
+        undefined,
+        "gameshell-deploy works on its own, on this computer. If you run the gameshell-deploy web UI on a server of yours " +
+          "(for example a home server reached over Tailscale), save it here and switch to it from the header. " +
+          "Nothing is contacted until you pick a server.",
+      ),
+    );
+
+    const list = el("ul", "server-list");
+    if (info.servers.length === 0) list.appendChild(el("li", "dim", "No servers saved."));
+    for (const sv of info.servers) {
+      const li = el("li");
+      const text = el("span", "server-text");
+      text.append(el("strong", undefined, sv.name), el("span", "server-url", sv.url));
+      const edit = el("button", "secondary", "Edit…");
+      edit.type = "button";
+      edit.onclick = () => openEdit(sv);
+      const remove = el("button", "secondary", "Remove");
+      remove.type = "button";
+      let armed: number | undefined;
+      remove.onclick = () => {
+        if (armed === undefined) {
+          // A second click confirms; it disarms itself if left alone.
+          remove.textContent = "Really remove?";
+          armed = window.setTimeout(() => {
+            armed = undefined;
+            remove.textContent = "Remove";
+          }, 4000);
+          return;
+        }
+        window.clearTimeout(armed);
+        void removeServer(sv.id)
+          .then((next) => {
+            info = next;
+            render();
+          })
+          .catch((err) => window.alert(String(err?.message ?? err)));
+      };
+      li.append(text, edit, remove);
+      list.appendChild(li);
     }
-  };
+    form.appendChild(list);
 
-  button.onclick = () => {
-    error.textContent = "";
-    // Suggest the last address, else the one this app knows about; the person
-    // can clear or replace it, and nothing is contacted until Connect.
-    void getConnection()
-      .then((info) => {
-        input.value = info.holocronURL || "";
-      })
-      .catch(() => {
-        input.value = "";
-      })
-      .finally(() => {
-        refresh();
-        dialog.showModal();
-        input.focus();
-        input.select();
-      });
-  };
+    const actions = el("div", "connection-actions");
+    const add = el("button", "secondary", "Add server…");
+    add.type = "button";
+    add.onclick = () => openEdit(null);
+    const close = el("button", undefined, "Close");
+    close.type = "button";
+    close.onclick = () => manageDialog.close();
+    actions.append(add, el("span", "spacer"), close);
+    form.appendChild(actions);
+    manageDialog.appendChild(form);
+  }
 
-  const wrap = document.createElement("span");
-  wrap.append(button, dialog);
+  function openManage(): void {
+    renderManage();
+    if (!manageDialog.open) manageDialog.showModal();
+  }
+
+  // --- add / edit a server ---------------------------------------------------
+
+  function openEdit(existing: SavedServer | null): void {
+    editDialog.replaceChildren();
+    const form = el("form");
+    form.method = "dialog";
+    form.appendChild(el("h2", undefined, existing ? "Edit server" : "Add a server"));
+    if (!existing) {
+      form.appendChild(
+        el(
+          "p",
+          undefined,
+          "Give the address of the server's gameshell-deploy web UI. Only the page itself is loaded: nothing is stored or " +
+            "sent to it, and the server checks who you are on its own. Nothing is saved until you add it.",
+        ),
+      );
+    }
+
+    const nameLabel = el("label", undefined, "Name");
+    const name = el("input");
+    name.type = "text";
+    name.spellcheck = false;
+    name.autocomplete = "off";
+    name.maxLength = 40;
+    name.placeholder = "Defaults to the address’s host name";
+    nameLabel.appendChild(name);
+    const addrLabel = el("label", undefined, "Web UI address");
+    const addr = el("input");
+    addr.type = "text";
+    addr.spellcheck = false;
+    addr.autocomplete = "off";
+    addr.placeholder = "https://your-server.example.ts.net:8101";
+    addrLabel.appendChild(addr);
+    const error = el("p", "connection-error");
+    error.setAttribute("role", "alert");
+
+    // The first server gets the maintainer's own as a suggestion, which is only
+    // text in the field: clear or replace it. A later one starts empty.
+    if (existing) {
+      name.value = existing.name;
+      addr.value = existing.url;
+    } else if (info.servers.length === 0) {
+      name.value = info.suggested.name;
+      addr.value = info.suggested.url;
+    }
+
+    const clear = el("button", "secondary", "Clear");
+    clear.type = "button";
+    const cancel = el("button", "secondary", "Cancel");
+    cancel.type = "button";
+    const confirm = el("button", undefined, existing ? "Save" : "Add and connect");
+    confirm.type = "button";
+
+    const refresh = (): void => {
+      confirm.disabled = addr.value.trim() === "";
+    };
+    name.oninput = refresh;
+    addr.oninput = refresh;
+    clear.onclick = () => {
+      name.value = "";
+      addr.value = "";
+      error.textContent = "";
+      refresh();
+      name.focus();
+    };
+    cancel.onclick = () => editDialog.close();
+    confirm.onclick = () => {
+      error.textContent = "";
+      confirm.disabled = true;
+      const n = name.value.trim();
+      const a = addr.value.trim();
+      const request = existing ? updateServer(existing.id, n, a) : addServer(n, a);
+      void request
+        .then((next) => {
+          info = next;
+          if (!existing) {
+            // Added and now the active scope: the start page checks the server
+            // and goes there.
+            window.location.assign("/");
+            return;
+          }
+          editDialog.close();
+          render();
+        })
+        .catch((err) => {
+          error.textContent = String(err?.message ?? err);
+          refresh();
+        });
+    };
+    const submitOnEnter = (e: KeyboardEvent): void => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!confirm.disabled) confirm.click();
+      }
+    };
+    name.onkeydown = submitOnEnter;
+    addr.onkeydown = submitOnEnter;
+
+    const actions = el("div", "connection-actions");
+    actions.append(clear, el("span", "spacer"), cancel, confirm);
+    form.append(nameLabel, addrLabel, error, actions);
+    editDialog.appendChild(form);
+    refresh();
+    if (!editDialog.open) editDialog.showModal();
+    (existing ? name : addr.value ? confirm : addr).focus();
+  }
+
+  // --- start-up ----------------------------------------------------------------
+
+  // The address #manage-servers (the menu's Manage servers…, or the floating
+  // switcher on a server's page) opens the list; it is then dropped from the
+  // address so a reload does not open it again.
+  const handleHash = (): void => {
+    if (window.location.hash !== MANAGE_HASH) return;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    openManage();
+  };
+  window.addEventListener("hashchange", handleHash);
+
+  render();
+  void getConnection()
+    .then((next) => {
+      info = next;
+      render();
+      handleHash();
+    })
+    .catch(() => {
+      // Without the list the header still offers This computer, which is all
+      // this page can be showing anyway.
+    });
+
   return wrap;
 }

@@ -23,12 +23,16 @@ Go/Wails conventions rather than the bash conventions below. It only adds
 non-interactive flags to `create.sh`/`delete.sh`/`redeploy.sh` (see their headers; `redeploy.sh --check` is the query-only mode the GUI uses to nudge the operator when the branch has undeployed code, parsed from its `REDEPLOY_CHECK` lines); it never
 hardcodes game-specific values, and it drives the scripts the same way the CLI
 does — by app name, reading/writing `games/APP_NAME/deploy.conf`.
-The desktop app is standalone by default; showing a server's web UI in its
-window is an optional extra (`gui/connection/`, see gui/README.md). Keep it that
-way: nothing may contact or require a server or Tailscale until the user
-switches to it, and the server address stays user-editable. User-visible text says
-"server", never "Holocron" (the `holocron` identifiers, stored settings keys and
-`/__holocron/` endpoints keep their names).
+The desktop app is standalone by default; showing a saved server's web UI in its
+window is an optional extra (`gui/connection/`, see gui/README.md): a header
+scope switcher [This computer | server...] over a user-managed list of servers
+(`servers` and `activeScope` in settings.json). Keep it that way: nothing may
+contact or require a server or Tailscale until the user picks one, nothing is
+saved until they add one, and every server's name and address stays
+user-editable. The maintainer's own address is only a clearable suggestion in the
+Add server dialog, never a built-in server. User-visible text says "server",
+never "Holocron" (the `holocron` identifiers, the legacy `connection`/`holocronURL`
+settings keys it migrates from, and the `/__holocron/` endpoints keep their names).
 
 `gui/` also holds a **headless web mode** (`gui/cmd/web`, `gui/web`, with the
 shared logic in `gui/backend`): the same frontend and backend served over HTTP

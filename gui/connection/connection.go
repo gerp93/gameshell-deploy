@@ -1,13 +1,14 @@
-// Package connection is the desktop app's choice between running on this
-// computer (the bundled UI, driving the scripts here) and showing the
-// Holocron-hosted web UI in the same window.
+// Package connection is the desktop app's choice of scope: running on this
+// computer (the bundled UI, driving the scripts here) or showing the
+// gameshell-deploy web UI of one of any number of saved servers in the same
+// window.
 //
-// In Holocron mode the window is only a window onto the web server's own page
-// (cmd/web behind `tailscale serve`): the bundled UI is not loaded, the page
-// gets no Go bindings (Wails refuses bridge messages from any origin but the
-// app's own), and nothing is stored or sent beyond the page load itself. The
-// server checks the caller's Tailscale identity, so there are no credentials
-// here.
+// While a server is the scope the window is only a window onto the web server's
+// own page (cmd/web, for example behind `tailscale serve`): the bundled UI is not
+// loaded, the page gets no Go bindings (Wails refuses bridge messages from any
+// origin but the app's own), and nothing is stored or sent beyond the page load
+// itself. The server checks the caller's identity (Tailscale), so there are no
+// credentials here.
 //
 // This package holds everything that needs no Wails, so it is vetted and tested
 // with the rest of gui/ in CI. The Wails wiring (menu, window navigation) is in
@@ -25,14 +26,16 @@ import (
 	"time"
 )
 
-// The two modes stored in settings.Connection.
+// The two modes of v0.1.37's single-server setting (settings.Connection), kept
+// to migrate it; ScopeLocal is the same word.
 const (
 	ModeLocal    = "local"
 	ModeHolocron = "holocron"
 )
 
-// DefaultHolocronURL is the Holocron web UI: one MagicDNS name, one HTTPS port
-// per app (tailscale serve), tailnet only.
+// DefaultHolocronURL is the maintainer's own server, offered as a clearable
+// suggestion (SuggestedServerName) in the Add server dialog and used to migrate a
+// v0.1.37 install that never entered an address. Never a built-in server.
 const DefaultHolocronURL = "https://holocron.taila417da.ts.net:8101"
 
 // NormalizeMode maps a stored value to a known mode; anything unknown, including
@@ -109,7 +112,7 @@ func IsWebURL(raw string) bool {
 // ProbeTimeout bounds one reachability check.
 const ProbeTimeout = 6 * time.Second
 
-// Probe asks whether the Holocron web UI answers at rawURL. Any HTTP answer
+// Probe asks whether a server's web UI answers at rawURL. Any HTTP answer
 // below 500 counts as reachable, even a refusal (403): the page itself explains
 // that. No cookies, credentials or identity are sent, only a plain GET.
 func Probe(ctx context.Context, rawURL string) error {

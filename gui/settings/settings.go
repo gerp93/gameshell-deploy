@@ -19,14 +19,28 @@ type Settings struct {
 	// RememberSecrets is the Deploy/Teardown "save on this computer" checkbox.
 	// The secrets themselves live in the OS keyring, not this file.
 	RememberSecrets bool `json:"rememberSecrets"`
-	// Connection is what the desktop window shows: "" or "local" for this
-	// computer (the bundled UI driving the scripts here), "holocron" for the
-	// Holocron-hosted web UI (see package connection). Neither this nor the
-	// address is a secret; the Holocron checks the Tailscale identity itself.
-	Connection string `json:"connection"`
-	// HolocronURL is the web UI's address for Connection "holocron"; "" means
-	// connection.DefaultHolocronURL.
+	// Servers are the saved servers whose hosted web UI the desktop window can
+	// show instead of running here (see package connection). None of it is a
+	// secret; the server checks the caller's identity itself.
+	Servers []Server `json:"servers,omitempty"`
+	// ActiveScope is what the desktop window shows: "" or "local" for this
+	// computer (the bundled UI driving the scripts here), or the ID of one of
+	// Servers. An ID that is not in Servers means this computer.
+	ActiveScope string `json:"activeScope,omitempty"`
+	// Connection and HolocronURL are the single-server setting of v0.1.37
+	// ("holocron" / the web UI's address). They are only read, to migrate to
+	// Servers and ActiveScope on the first change; package connection clears
+	// them when it saves.
+	Connection  string `json:"connection"`
 	HolocronURL string `json:"holocronURL"`
+}
+
+// Server is one saved server: a stable ID, the name shown in the UI, and the
+// address of its web UI.
+type Server struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 var (
