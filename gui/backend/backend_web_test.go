@@ -235,3 +235,34 @@ func TestWebRunOutputIsRedacted(t *testing.T) {
 		t.Errorf("desktop output is passed through unchanged")
 	}
 }
+
+func TestTargetOverrideIsValidatedAgainstTheChosenTarget(t *testing.T) {
+	app, ops := webApp(t, nil)
+	conf := deployconf.DeployConf{AppName: "g", EnvVarPrefix: "G", DBName: "g", HTTPPort: "8080", GitRepo: "o/g"}
+	if err := app.CreateDeployConf(ops, "g", conf); err != nil {
+		t.Fatal(err)
+	}
+
+	// A game saved for DigitalOcean can't be sent to the home server for one
+	// run without a HOLOCRON_HOST_PORT: the reason comes back up front.
+	_, err := app.scriptEnvForTarget(ops, "g", "holocron")
+	if err == nil || !strings.Contains(err.Error(), "HOLOCRON_HOST_PORT") {
+		t.Errorf("holocron override without a host port: err = %v", err)
+	}
+	if _, err := app.scriptEnvForTarget(ops, "g", "mars"); err == nil {
+		t.Errorf("unknown override should be refused")
+	}
+	// Overriding to DigitalOcean (or not overriding) needs no home-server env.
+	if env, err := app.scriptEnvForTarget(ops, "g", "digitalocean"); err != nil || env != nil {
+		t.Errorf("digitalocean override: env = %v, err = %v", env, err)
+	}
+	if env, err := app.scriptEnvForTarget(ops, "g", ""); err != nil || env != nil {
+		t.Errorf("no override: env = %v, err = %v", env, err)
+	}
+
+	// The override is for one run: deploy.conf is untouched by all of the above.
+	res, err := app.LoadDeployConf(ops, "g")
+	if err != nil || res.Conf.Target != "" || res.Conf.HolocronHostPort != "" {
+		t.Errorf("deploy.conf changed: %+v, err = %v", res.Conf, err)
+	}
+}

@@ -211,3 +211,24 @@ func TestMaxUptimeHoursRoundTripsAndValidates(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTargetChecksTheChosenTargetsFields(t *testing.T) {
+	conf := DeployConf{Target: "digitalocean"} // saved for DigitalOcean: no HOLOCRON_* set
+	if errs := ValidateTarget(conf, ""); len(errs) != 0 {
+		t.Errorf("blank target = digitalocean should pass, got %v", errs)
+	}
+	if errs := ValidateTarget(conf, "digitalocean"); len(errs) != 0 {
+		t.Errorf("digitalocean should pass, got %v", errs)
+	}
+	errs := ValidateTarget(conf, "holocron")
+	if len(errs) != 1 || !strings.Contains(errs[0], "HOLOCRON_HOST_PORT is required") {
+		t.Errorf("holocron without a host port = %v, want the HOLOCRON_HOST_PORT message", errs)
+	}
+	conf.HolocronHostPort = "8123"
+	if errs := ValidateTarget(conf, "holocron"); len(errs) != 0 {
+		t.Errorf("holocron with a host port should pass, got %v", errs)
+	}
+	if errs := ValidateTarget(conf, "mars"); len(errs) != 1 {
+		t.Errorf("unknown target = %v, want one error", errs)
+	}
+}

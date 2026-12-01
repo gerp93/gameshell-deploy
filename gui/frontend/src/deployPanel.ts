@@ -1,4 +1,5 @@
 import {
+  checkHomeServer,
   hasBackups,
   listAvailableRegions,
   listAvailableTiers,
@@ -29,6 +30,86 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   const introHint = document.createElement("p");
   introHint.className = "hint";
   el.appendChild(introHint);
+
+  // Target override: preselected from deploy.conf's TARGET, but the operator can
+  // pick the other one for just this deploy. It goes to create.sh as --target and
+  // is never written to deploy.conf (the Config tab is where it's made
+  // permanent). Redeploy, Teardown and the deployed/not-deployed status on the
+  // Manage tab still follow the saved target, which the hint spells out.
+  const targetWrap = document.createElement("div");
+  targetWrap.className = "field";
+  const targetLabel = document.createElement("label");
+  targetLabel.textContent = "Target (where this deploy runs)";
+  const targetSelect = document.createElement("select");
+  for (const [value, text] of [
+    ["digitalocean", "Digital Ocean (app + database droplet)"],
+    ["holocron", "Home server (holocron: Docker, optional Tailscale Funnel)"],
+  ]) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = text;
+    targetSelect.appendChild(opt);
+  }
+  targetSelect.onchange = () => void render();
+  const targetHint = document.createElement("div");
+  targetHint.className = "hint";
+  const targetStatus = document.createElement("div");
+  targetStatus.className = "status-line";
+  targetWrap.append(targetLabel, targetSelect, targetHint, targetStatus);
+  // The game + saved target the select was last preselected for, and the state
+  // of the home-server ssh check (only run when the override picks the home
+  // server for a game saved as Digital Ocean — the Prerequisites bar covers
+  // games saved as home-server).
+  let targetFor = "";
+  let homeCheck: { ok: boolean; detail: string } | "checking" | null = null;
+
+  function savedTarget(): "digitalocean" | "holocron" {
+    return isHolocronGame() ? "holocron" : "digitalocean";
+  }
+  function deployHolocron(): boolean {
+    return targetSelect.value === "holocron";
+  }
+  // What create.sh gets as --target: empty unless the operator picked something
+  // other than the saved target, so an untouched form behaves exactly as before.
+  function targetOverride(): string {
+    return targetSelect.value !== savedTarget() ? targetSelect.value : "";
+  }
+  // Re-preselects the saved target when the game (or its saved target) changes.
+  function syncTarget() {
+    const key = `${state.appName}\0${savedTarget()}`;
+    if (key === targetFor) return;
+    targetFor = key;
+    targetSelect.value = savedTarget();
+    homeCheck = null;
+  }
+  // Explains the override and returns why the deploy can't start with it, or "".
+  function renderTarget(): string {
+    const override = targetOverride();
+    const saved = savedTarget() === "holocron" ? "the home server" : "Digital Ocean";
+    targetHint.textContent = override
+      ? `This deploy only: deploy.conf is not changed and still says ${saved}. Redeploy, Teardown and the status on the Manage tab follow the saved target, so they won't see this deployment until you set TARGET in the Config tab and save.`
+      : `As saved in the Config tab (${saved}). Pick the other one to deploy there this time only — nothing is saved.`;
+
+    let blocked = "";
+    if (override === "holocron") {
+      if (!state.deployConf?.holocronHostPort?.trim()) {
+        blocked = "HOLOCRON_HOST_PORT isn't set for this game. Set it in the Config tab (and save), or deploy to Digital Ocean.";
+      } else if (homeCheck === null) {
+        homeCheck = "checking";
+        void checkHomeServer()
+          .then((r) => (homeCheck = r))
+          .catch((err) => (homeCheck = { ok: false, detail: err instanceof Error ? err.message : String(err) }))
+          .then(() => void render());
+      }
+      const check = homeCheck as typeof homeCheck; // widened: the .then above reassigns it
+      if (!blocked && check === "checking") blocked = "Checking the home server…";
+      else if (!blocked && check && check !== "checking" && !check.ok) blocked = `Home server (ssh) — ${check.detail}`;
+    } else {
+      homeCheck = null;
+    }
+    targetStatus.textContent = blocked;
+    return blocked;
+  }
 
   const sshKeyWrap = document.createElement("div");
   sshKeyWrap.className = "field";
@@ -414,6 +495,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     if (!state.appName || !state.opsDir) return;
     const appName = state.appName;
     const tier = tierInputs.find((i) => i.checked)?.value ?? "";
+    const target = targetOverride();
     const sshKeyName = sshKeySelect.value;
     const sqlUser = sqlUserField.input.value;
     const sqlPassword = sqlPasswordField.input.value;
@@ -462,11 +544,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     // its value) — so a run in progress shows exactly what it's running with.
     const conf = state.deployConf;
     const setMark = (value: string) => (value ? "✓ set" : "✗ not set");
-    const holocron = isHolocronGame();
+    const holocron = deployHolocron();
     const doOnly = <T>(rows: T[]): T[] => (holocron ? [] : rows);
     run.params = [
       ["App name", conf?.appName || appName],
-      ["Runs on", holocron ? "home server (holocron)" : "Digital Ocean"],
+      ["Runs on", `${holocron ? "home server (holocron)" : "Digital Ocean"}${target ? " (this deploy only, deploy.conf unchanged)" : ""}`],
       ["Git repo", conf?.gitRepo || "—"],
       ["Git branch", conf?.gitBranch || "repo default"],
       ...(conf?.gitUpstream ? [["Upstream", conf.gitUpstream] as [string, string]] : []),
@@ -506,6 +588,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
       sshKeyName,
       tier,
       region: regionSelect.value,
+      target,
       autoYes: true,
       sqlUser,
       sqlPassword,
@@ -545,9 +628,10 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   // Everything the operator fills in — hidden while a run is in flight, so
   // switching back to a deploying game shows its progress rather than an
   // inert form implying it hasn't started.
-  const formParts = [sshKeyWrap, regionWrap, tierWrap, credsGrid, extraEnvWrap, rememberWrap, backupWarning, checkStatus, actionRow];
+  const formParts = [targetWrap, sshKeyWrap, regionWrap, tierWrap, credsGrid, extraEnvWrap, rememberWrap, backupWarning, checkStatus, actionRow];
 
   el.append(
+    targetWrap,
     sshKeyWrap,
     regionWrap,
     tierWrap,
@@ -704,7 +788,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   function formFilled(): boolean {
     // A home-server game needs no droplet tier, DigitalOcean ssh key or database
     // user (the box makes its own database password): only the extra keys.
-    if (isHolocronGame()) {
+    if (deployHolocron()) {
       for (const field of extraEnvFields.values()) {
         if (field.input.value.trim() === "") return false;
       }
@@ -747,7 +831,8 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     el.style.display = show ? "" : "none";
     if (!show) return;
 
-    const holocron = isHolocronGame();
+    syncTarget();
+    const holocron = deployHolocron();
     introHint.textContent = holocron
       ? "Builds this game on the home server and starts it, restoring the latest backup if one exists. It stays private until you turn Funnel on (Manage tab)."
       : "Creates the droplet + app for this game, restoring the latest backup if one exists.";
@@ -791,7 +876,8 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     // is hidden: there's no reason to grey out the log the operator is
     // watching just because the (hidden) form beneath it isn't ready.
     el.dataset.disabled = !hideForm && !ready ? "true" : "false";
-    deployButton.disabled = !ready || running || !formFilled();
+    const targetBlocked = hideForm ? "" : renderTarget();
+    deployButton.disabled = !ready || running || !formFilled() || targetBlocked !== "";
 
     if (hideForm) return;
     if (!state.deployConfFound) {

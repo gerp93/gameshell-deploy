@@ -126,7 +126,7 @@ func addHolocronChecks(opsDir string, games []GameChecks) []GameChecks {
 		return games
 	}
 
-	result := checkHolocronBox()
+	result := CheckHolocronBox()
 	for _, name := range onBox {
 		found := false
 		for i := range games {
@@ -143,10 +143,10 @@ func addHolocronChecks(opsDir string, games []GameChecks) []GameChecks {
 	return games
 }
 
-// checkHolocronBox tries `ssh <home server> true` with the same ssh the
+// CheckHolocronBox tries `ssh <home server> true` with the same ssh the
 // scripts will use (the Windows OpenSSH client on Windows). The address is
 // never put in the message: it can be seen in ~/.config/kvguzzler/deploy.env.
-func checkHolocronBox() CheckResult {
+func CheckHolocronBox() CheckResult {
 	const name = "Home server (ssh)"
 	target, err := holocron.SSHTarget()
 	if err != nil {

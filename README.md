@@ -125,6 +125,10 @@ nothing about that path changes. The code is in [targets/holocron.sh](targets/ho
   (capped at 1 CPU so the house server is not starved) and starts the container `game_APP`, published on
   `HOLOCRON_BIND:HOLOCRON_HOST_PORT` (default `127.0.0.1` only). If any step fails, what was created is rolled back.
   No DigitalOcean account, tier, region or ssh key option applies (`--tier`, `--region`, `--ssh-key` are ignored).
+- **one-off target:** `./create.sh APP --target=holocron` (or `--target=digitalocean`) deploys to that target for this run
+  only, whatever `deploy.conf` says; the file is never rewritten. The chosen target's own settings still apply
+  (`HOLOCRON_HOST_PORT` is required for `holocron`). `delete.sh`, `redeploy.sh` and `funnel.sh` have no such flag: they follow
+  `deploy.conf`'s `TARGET`, so set it there (and save) if you want to manage a deployment made that way.
 - **delete:** same five-check dump as DigitalOcean (made on the box, streamed through `gpg` into `backups/`, then verified by
   decrypting it), then removes the container, images, sources, env file, database and user, and takes the game off Funnel if it
   was on it. If the backup fails nothing is removed.
