@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -35,7 +36,7 @@ var appVersion = "0.0.0-dev"
 type App struct {
 	*backend.App
 	ctx context.Context
-	// shell is the "this computer / Holocron" connection choice (connection.go).
+	// shell is the "this computer / deploy server" scope (connection.go).
 	shell *connection.Shell
 }
 
@@ -58,6 +59,11 @@ func (a *App) startup(ctx context.Context) {
 
 func main() {
 	app := NewApp()
+	if connection.WantsLocal(os.Args[1:]) {
+		// The way out of a deploy server page that shows no switcher: start on this
+		// computer and remember it. A failure to save still starts on this computer.
+		_, _ = app.shell.Select(connection.ScopeLocal)
+	}
 
 	err := wails.Run(&options.App{
 		Title:  "gameshell-deploy",
@@ -65,8 +71,7 @@ func main() {
 		Height: 768,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
-			// Answers the connecting page's endpoints and, in Holocron mode,
-			// serves it instead of the bundled UI (see connection.go).
+			// Marks the start page with what it may frame (see connection.go).
 			Middleware: app.shell.Middleware,
 		},
 		Menu:       app.appMenu(),

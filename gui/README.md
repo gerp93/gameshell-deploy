@@ -207,46 +207,78 @@ server (or from this computer) to DigitalOcean or to some other host.
   (which had one, as `connection` and `holocronURL`) is converted on the first
   change: that address becomes a saved deploy server named after its host,
   selected if the window was connected to it.
-- **Moving around.** While a deploy server is shown the window is its own page,
-  so two things lead back. The menu bar has **Deploy server** with **This
-  computer** and every saved deploy server (the current one checked), **Manage
-  deploy servers…** and **Reload / reconnect** (Ctrl+R). And a small floating
-  switch is added to the deploy server's page, top right: one pill with its name
-  that opens the same list and can be minimised to a tiny tab (remembered per
-  server). It works without any bridge to this app: choosing an entry navigates
-  the window to the app's own `/__holocron/switch` address, which changes the
-  scope and shows the start page.
+- **One bar, the same everywhere.** The window is always this app's own page, and
+  the scope switcher is its header: the same bar, in the same place, on this
+  computer and on a deploy server. On this computer the rest of the page is the
+  deploy tool. On a deploy server the rest of the page is **that server's own web
+  UI, in a frame under the bar**. Nothing is injected into the server's page, so
+  there is nothing to fail: the bar belongs to this app, and **This computer** is
+  one click away whatever the server's page does. The header also has the other
+  controls that make sense for what is shown (on a deploy server: **Open in
+  browser** instead of the data folder and spend badge).
+- **Extra ways back** (the bar is the main one):
+  1. **Ctrl+Shift+L**, a native shortcut the window handles itself, even while the
+     keyboard is inside the server's frame.
+  2. **Deploy server → This computer** in the menu bar (the saved deploy servers
+     are listed below it, the current one checked, then **Manage deploy
+     servers…** and **Reload / reconnect**, Ctrl+R). **Help → Getting back to this
+     computer…** shows these steps.
+  3. **The title bar** names the deploy server and says
+     "Ctrl+Shift+L = this computer".
+  4. **Start the app with `--local`** (for example `gameshell-deploy-gui.exe
+     --local`, or a shortcut whose target ends in ` --local`). It starts on this
+     computer and remembers that.
+  5. **Edit the settings file** with the app closed: remove the `activeScope`
+     line from `settings.json` (Windows `%APPDATA%\gameshell-deploy-gui\`,
+     macOS `~/Library/Application Support/gameshell-deploy-gui/`, Linux
+     `~/.config/gameshell-deploy-gui/`).
 - **What the window does.** It checks that the chosen deploy server answers (a
-  plain GET, no cookies or credentials), then navigates the window to its page.
-  The page is the deploy server's own and gets none of this app's Go methods
-  (Wails drops bridge messages from any origin but the app's own, and the page
-  does not even get `window.go`). The deploy server decides who may use it, from
-  the Tailscale identity. Same-origin links stay in the window; any other http(s)
-  link or `window.open` goes to the default browser.
-- **When the deploy server cannot be reached** the window shows a local page,
-  "Can't reach the deploy server <its name>", that tries again every 15 seconds,
-  has **Try again now**, buttons to switch to **This computer** or any other saved
-  deploy server, and a field to correct the address. It never shows a copy of the
-  deploy server's screens. If it goes away after the page loaded and a later page
-  load fails, the window goes back to that page instead of staying on the
-  browser's error page.
+  plain GET, no cookies or credentials) **and** that it allows being shown in a
+  frame, then shows its page in the frame. The frame is as tight as still works:
+  `sandbox="allow-scripts allow-same-origin"` (no forms, popups, modals or
+  navigating the app's page), no permissions but the clipboard (the log pane's
+  Copy button), no referrer, and the app page's own Content-Security-Policy
+  (`frame-src` the server's origin only) means a link inside it cannot take the
+  frame anywhere else. The page is the deploy server's own and gets none of this
+  app's Go methods (Wails drops bridge messages from any origin but the app's
+  own, and a frame does not even get `window.go`). The deploy server decides who
+  may use it, from the Tailscale identity. Scrolling and sizing are the page's
+  own: the frame fills the window below the bar.
+- **Links that leave the server.** A framed page cannot open your browser, and
+  the app cannot see inside it. A deploy server that is this app's version asks
+  the app to open such links (for example a game's address after a deploy) and
+  the app hands any http(s) address to the default browser. A page that does not
+  (an older deploy server) simply does nothing when such a link is clicked, and
+  **Open in browser** in the header opens the whole page there.
+- **The deploy server must allow it.** The web server forbids being framed unless
+  it is started with `-allow-desktop-app` (see "Web mode"), which adds this app's
+  origins (`http://wails.localhost`, `wails://wails`) to its `frame-ancestors`
+  and nothing else. **A deploy server that has not been updated and restarted that
+  way cannot be shown in the window**: instead of a blank frame the window says
+  so ("<name> can't be shown inside this app yet", naming the header that
+  forbids it) and offers **Open in browser**, **Try again now** and **This
+  computer**.
+- **When the deploy server cannot be reached** the window shows
+  "Can't reach the deploy server <its name>" below the bar, tries again every 15
+  seconds, and has **Try again now** and **This computer**. The address is
+  corrected with the gear next to the bar. It never shows a copy of the deploy
+  server's screens.
 
 How it works: `connection/` (no Wails, tested in CI) holds the deploy server list
 and its rules (`servers.go`), the active scope and its settings, the address
-rules, the reachability check, the connecting page, the injected link guard and
-switcher (`page.go`) and the endpoints under `/__holocron/` (`shell.go`);
-`main.go` puts its middleware in front of the bundled UI (so while a deploy
-server is the scope `/` is the connecting page, not the UI), and `connection.go`
-has the menu, the bound `GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/
-`RemoveServer` and the post-load check. The header switcher is
-`frontend/src/connectionSwitcher.ts`. Navigating the webview to the deploy
-server's origin, rather than driving the bundled UI's HTTP mode
-(`frontend/src/api.ts`) against it, is deliberate: a bundled page calling another
-origin would need CORS and credentials on the server, and the server's own page
-is what is tested and released with it. Wails 2 has no navigation or new-window
-hook, so the link rule is a small script injected into the deploy server's page
-that asks the shell to open outside links (only while the window is on that page,
-only http(s)).
+rules, the reachability and framing check (`connection.go`, `frame.go`) and the
+middleware that tells the start page what it may frame (`shell.go`). `main.go`
+puts that middleware in front of the bundled UI; `connection.go` has the menu and
+title and the bound `GetConnection`/`SelectScope`/`AddServer`/`UpdateServer`/
+`RemoveServer`/`CheckServer`. The frontend starts in `frontend/src/main.ts`, which
+loads either `localApp.ts` (the deploy tool, so a deploy server's window never
+runs anything on this computer) or `remoteApp.ts` (the frame and its status
+panels); both build their header with `appHeader.ts`, whose scope bar is
+`connectionSwitcher.ts`. Showing the server's own page in a frame, rather than
+driving the bundled UI's HTTP mode (`frontend/src/api.ts`) against it, is
+deliberate: a bundled page calling another origin would need CORS and credentials
+on the server, and the server's own page is what is tested and released with it.
+
 ## Web mode (headless, for a server)
 
 The same app also runs with no display, as a small web server you open in a
@@ -279,6 +311,7 @@ GAMESHELL_DEPLOY_HOME=/var/lib/gameshell-deploy \
 | `-listen` | `GAMESHELL_DEPLOY_LISTEN` | Address to listen on. Default `127.0.0.1:8101`. |
 | `-allowed-logins` | `GAMESHELL_DEPLOY_ALLOWED_LOGINS` | **Required.** Comma-separated Tailscale logins allowed in. |
 | `-allow-non-loopback` | `GAMESHELL_DEPLOY_ALLOW_NON_LOOPBACK=1` | Permit a non-loopback `-listen`. Off by default; see below. |
+| `-allow-desktop-app` | `GAMESHELL_DEPLOY_ALLOW_DESKTOP_APP=1` | Let the desktop app show this UI in a frame under its scope bar. Off by default: the UI then forbids framing altogether (`X-Frame-Options: DENY`, `frame-ancestors 'none'`). On, `frame-ancestors` lists the app's origins (`http://wails.localhost`, `wails://wails`) and nothing else, and `X-Frame-Options` is left out (it cannot name an origin). Access is unchanged: the Tailscale login check still decides who gets in. Needed before the desktop app can show this server. |
 | `-ops-dir` | `GAMESHELL_DEPLOY_OPS_DIR` | Folder with `create.sh`, `templates/`, `deploy.conf.template`. Default: found above the executable. |
 | `-home` | `GAMESHELL_DEPLOY_HOME` | Data folder: `games/` (deploy.conf, backups, last-run logs) and `settings.json`. Default: `games/` inside `-ops-dir`, settings in the user config dir. |
 | `-version` | | Print the version and exit. |
@@ -402,10 +435,10 @@ build time, `CheckForUpdate` will always report "up to date."
   (pinned ops dir, checked game names, secrets from the environment only).
 - `web/` + `cmd/web/` — the headless web server (see "Web mode" above);
   `frontend/embed.go` embeds the built frontend into it.
-- `connection/` — "this computer" or "show a deploy server's web UI": the mode and
-  address in `settings.json`, the reachability check, the connecting /
-  unreachable page and the shell's `/__holocron/` endpoints (wired to Wails in
-  `connection.go`; see "Running on its own, or showing a deploy server's web UI" above).
+- `connection/` — "this computer" or "show a deploy server's web UI": the saved
+  deploy servers and active scope in `settings.json`, the reachability and
+  framing check, and the start page's headers (wired to Wails in `connection.go`;
+  see "Running on its own, or showing a deploy server's web UI" above).
 - `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).

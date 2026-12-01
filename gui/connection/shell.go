@@ -2,20 +2,13 @@ package connection
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"sync"
 
 	"gameshell-deploy-gui/settings"
 )
 
-// Prefix of the few paths the desktop shell answers itself, on the app's own
-// origin, ahead of the bundled UI. The connecting page uses them; so does the
-// link guard and scope switcher injected into a server's page.
-const apiPrefix = "/__holocron/"
-
-// Info is what the frontend, the menu and the injected pages need to know.
+// Info is what the frontend, the scope bar, the menu and the start page need to know.
 type Info struct {
 	// Scope is ScopeLocal ("local") or the ID of the active saved server.
 	Scope string `json:"scope"`
@@ -32,20 +25,16 @@ func (i Info) Active() (settings.Server, bool) { return activeServer(i.Servers, 
 // Local reports whether the window runs on this computer.
 func (i Info) Local() bool { return i.Scope == ScopeLocal }
 
-// Config wires a Shell to its surroundings. Everything but OpenExternal has a
-// working default; tests replace them.
+// Config wires a Shell to its surroundings. Everything has a working default;
+// tests replace them.
 type Config struct {
 	// AppBase is the app's own origin as the webview sees it, e.g.
-	// "http://wails.localhost". The link guard sends its requests there.
+	// "http://wails.localhost": the origin a deploy server must allow as a frame
+	// ancestor, and the one the start page's frame-src is built against.
 	AppBase string
-	// OpenExternal hands an http(s) address to the default browser.
-	OpenExternal func(rawURL string)
-	// OnChange is called after the scope or the saved servers change through the
-	// shell's own endpoints (the injected switcher, the connecting page), so the
-	// native menu can be rebuilt. The bound methods rebuild it themselves.
-	OnChange func()
-	// Probe checks a server is reachable. Default: the package's Probe.
-	Probe func(ctx context.Context, rawURL string) error
+	// Check asks whether a server answers and may be framed. Default: the
+	// package's Check against AppBase.
+	Check func(ctx context.Context, rawURL string) Result
 	// Load and Save read and write the persisted settings. Default: package settings.
 	Load func() (settings.Settings, error)
 	Save func(settings.Settings) error
@@ -56,30 +45,24 @@ type Config struct {
 type Shell struct {
 	cfg Config
 
-	mu           sync.Mutex
-	scope        string
-	servers      []settings.Server
-	remoteActive bool // the window was sent to a server and not yet brought back
+	mu      sync.Mutex
+	scope   string
+	servers []settings.Server
 }
 
 // New reads the remembered choice. A damaged or unreadable settings file, or a
 // stored server that no longer parses, falls back to this computer instead of
 // stopping the app from starting.
 func New(cfg Config) *Shell {
-	if cfg.Probe == nil {
-		cfg.Probe = Probe
+	if cfg.Check == nil {
+		appBase := cfg.AppBase
+		cfg.Check = func(ctx context.Context, rawURL string) Result { return Check(ctx, rawURL, appBase) }
 	}
 	if cfg.Load == nil {
 		cfg.Load = settings.Load
 	}
 	if cfg.Save == nil {
 		cfg.Save = settings.Save
-	}
-	if cfg.OpenExternal == nil {
-		cfg.OpenExternal = func(string) {}
-	}
-	if cfg.OnChange == nil {
-		cfg.OnChange = func() {}
 	}
 	s := &Shell{cfg: cfg, scope: ScopeLocal, servers: []settings.Server{}}
 	if st, err := cfg.Load(); err == nil {
@@ -217,178 +200,40 @@ func (s *Shell) mutate(fn func(st *settings.Settings, servers *[]settings.Server
 		return s.infoLocked(), err
 	}
 	s.adopt(st)
-	s.remoteActive = false
 	return s.infoLocked(), nil
 }
 
-// RemoteActive reports whether the window is currently on a server's own page.
-func (s *Shell) RemoteActive() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.remoteActive
-}
-
-func (s *Shell) setRemote(active bool) {
-	s.mu.Lock()
-	s.remoteActive = active
-	s.mu.Unlock()
-}
-
-// CheckRemote re-probes the active server when the window is on its page. A
-// failure means the page the window landed on is the browser's error page; the
-// caller sends the window back to the app, which shows the retrying page. It
-// reports whether that is needed.
-func (s *Shell) CheckRemote(ctx context.Context) (needsFallback bool) {
-	info := s.Info()
-	sv, ok := info.Active()
-	if !ok || !s.RemoteActive() {
-		return false
+// Check asks whether the saved server id answers and whether it allows being
+// shown in a frame by the app's window. It is the only thing that contacts a
+// server, and only for the server the window is set to show.
+func (s *Shell) Check(ctx context.Context, id string) Result {
+	sv, ok := activeServer(s.Info().Servers, id)
+	if !ok {
+		return Result{Error: "that deploy server is not saved (any more)"}
 	}
-	if err := s.cfg.Probe(ctx, sv.URL); err != nil {
-		s.setRemote(false)
-		return true
-	}
-	return false
+	return s.cfg.Check(ctx, sv.URL)
 }
 
-// Middleware answers the shell's own paths and, while a server is the active
-// scope, puts the connecting page in place of the bundled UI. Everything else is
-// the bundled UI.
+// Middleware puts the headers on the app's start page that tie it to the scope,
+// and serves everything else from the bundled UI. The start page is the same
+// bundled page in every scope: for a deploy server it draws the scope bar and
+// the server's own page in a frame below it (see frontend/src/remoteApp.ts), so
+// nothing is injected into the server's page and the bar cannot be lost.
 func (s *Shell) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		switch {
-		case len(path) >= len(apiPrefix) && path[:len(apiPrefix)] == apiPrefix:
-			s.serveAPI(w, r, path[len(apiPrefix):])
-		case path == "/" || path == "/index.html":
+		if p := r.URL.Path; p == "/" || p == "/index.html" {
 			// The start page differs by scope and the scope changes while the app
 			// runs, so it must never be served from the webview's cache.
 			w.Header().Set("Cache-Control", "no-store")
-			if info := s.Info(); !info.Local() {
-				s.setRemote(false)
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_, _ = w.Write([]byte(ConnectingPage(info)))
-				return
+			// The page may frame the active server and nothing else; on this
+			// computer it frames nothing. (A frame-src only: no other directive
+			// of the bundled UI is restricted.)
+			frame := "'none'"
+			if sv, ok := s.Info().Active(); ok {
+				frame = Origin(sv.URL)
 			}
-			next.ServeHTTP(w, r)
-		default:
-			next.ServeHTTP(w, r)
+			w.Header().Set("Content-Security-Policy", "frame-src "+frame)
 		}
+		next.ServeHTTP(w, r)
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// fail answers a change that did not go through: 400 for something the user has
-// to fix (a bad address or name), 500 when the settings could not be saved.
-func fail(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	var addrErr *AddressError
-	if errors.As(err, &addrErr) {
-		status = http.StatusBadRequest
-	}
-	writeJSON(w, status, map[string]any{"error": err.Error()})
-}
-
-func (s *Shell) serveAPI(w http.ResponseWriter, r *http.Request, name string) {
-	switch name {
-	case "probe": // the connecting page asks whether the active server answers yet
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
-			return
-		}
-		sv, ok := s.Info().Active()
-		if !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "not connected to a deploy server"})
-			return
-		}
-		if err := s.cfg.Probe(r.Context(), sv.URL); err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "url": sv.URL})
-			return
-		}
-		s.setRemote(true)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": sv.URL})
-	case "scope": // the connecting page's "switch to" buttons
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
-			return
-		}
-		var body struct {
-			Scope string `json:"scope"`
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request"})
-			return
-		}
-		info, err := s.Select(body.Scope)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		s.cfg.OnChange()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "scope": info.Scope})
-	case "url": // "change address" on the connecting page: the active server's address
-		if r.Method != http.MethodPost {
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
-			return
-		}
-		var body struct {
-			URL string `json:"url"`
-		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request"})
-			return
-		}
-		sv, ok := s.Info().Active()
-		if !ok {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": "not connected to a deploy server"})
-			return
-		}
-		info, err := s.UpdateServer(sv.ID, sv.Name, body.URL)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		s.cfg.OnChange()
-		updated, _ := info.Active()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": updated.URL})
-	case "switch": // the switcher injected into a server's page navigates the window here
-		// A page the server serves can only change the scope while the window
-		// really is on a server's page, and only to a scope that exists. Either
-		// way the window ends up on the start page, which shows whatever scope is
-		// active (so a refused or stale request just brings the window home).
-		w.Header().Set("Cache-Control", "no-store")
-		dest := "/"
-		if s.RemoteActive() {
-			if _, err := s.Select(r.URL.Query().Get("s")); err == nil {
-				s.cfg.OnChange()
-				if r.URL.Query().Get("manage") == "1" {
-					dest = "/#manage-servers"
-				}
-			}
-		}
-		http.Redirect(w, r, dest, http.StatusSeeOther)
-	case "open": // the link guard sends links that leave the server to the default browser
-		target := r.URL.Query().Get("u")
-		if !s.RemoteActive() || !IsWebURL(target) {
-			http.Error(w, "not allowed", http.StatusForbidden)
-			return
-		}
-		s.cfg.OpenExternal(target)
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-// GuardScript is the script to run in the active server's page once it has
-// loaded (see the package-level GuardScript).
-func (s *Shell) GuardScript() string {
-	return GuardScript(s.Info(), s.cfg.AppBase)
 }

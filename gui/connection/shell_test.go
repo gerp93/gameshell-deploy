@@ -32,23 +32,21 @@ func (f *fakeStore) save(s settings.Settings) error {
 type rig struct {
 	shell   *Shell
 	store   *fakeStore
-	probe   error
+	check   Result // what a check of any server reports
 	probed  []string
-	opened  []string
-	changed int
 	h       http.Handler
 	appBase string
 }
 
 func newRig(st settings.Settings) *rig {
-	r := &rig{store: &fakeStore{st: st}}
+	r := &rig{store: &fakeStore{st: st}, check: Result{OK: true, CanFrame: true}}
 	r.shell = New(Config{
-		AppBase:      "http://wails.localhost",
-		OpenExternal: func(u string) { r.opened = append(r.opened, u) },
-		OnChange:     func() { r.changed++ },
-		Probe: func(_ context.Context, u string) error {
+		AppBase: "http://wails.localhost",
+		Check: func(_ context.Context, u string) Result {
 			r.probed = append(r.probed, u)
-			return r.probe
+			res := r.check
+			res.URL = u
+			return res
 		},
 		Load: r.store.load,
 		Save: r.store.save,
@@ -135,9 +133,9 @@ func TestAddServerRemembersAndConnects(t *testing.T) {
 		t.Errorf("other settings clobbered: %+v", r.store.st)
 	}
 	// The next launch sees the same scope and no server is contacted at start-up.
-	next := New(Config{Load: r.store.load, Save: r.store.save, Probe: func(context.Context, string) error {
+	next := New(Config{Load: r.store.load, Save: r.store.save, Check: func(context.Context, string) Result {
 		t.Error("starting the app must not contact a server")
-		return nil
+		return Result{}
 	}})
 	if next.Scope() != id || len(next.Info().Servers) != 1 {
 		t.Errorf("next launch: %+v", next.Info())
@@ -270,244 +268,96 @@ func TestBadStoredValuesFallBack(t *testing.T) {
 	}
 }
 
-func TestServerScopeServesConnectingPage(t *testing.T) {
+func TestStartPageIsTheBundledUIInEveryScope(t *testing.T) {
 	r := newRig(twoServers())
 	for _, p := range []string{"/", "/index.html"} {
 		w := r.do("GET", p, "")
-		if !strings.Contains(w.Body.String(), "Connecting to the deploy server ") || !strings.Contains(w.Body.String(), `"name":"Home"`) {
-			t.Errorf("%s: want the connecting page for Home, got %q", p, w.Body.String())
+		if w.Body.String() != "bundled:"+p {
+			t.Errorf("%s: the start page is always the bundled UI, got %q", p, w.Body.String())
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: start page must not be cached", p)
 		}
-	}
-	if len(r.probed) != 0 {
-		t.Error("serving the page must not contact the server; the page's own probe does")
-	}
-	if body := r.do("GET", "/assets/app.js", "").Body.String(); body != "bundled:/assets/app.js" {
-		t.Errorf("other paths still come from the bundle, got %q", body)
-	}
-}
-
-func TestProbeEndpoint(t *testing.T) {
-	r := newRig(twoServers())
-
-	r.probe = errors.New("It did not answer in time.")
-	w := r.do("POST", "/__holocron/probe", "{}")
-	if !strings.Contains(w.Body.String(), `"ok":false`) || !strings.Contains(w.Body.String(), "did not answer in time") {
-		t.Errorf("unreachable: %s", w.Body)
-	}
-	if r.shell.RemoteActive() {
-		t.Error("an unreachable server must not mark the window as on the remote page")
-	}
-
-	r.probe = nil
-	w = r.do("POST", "/__holocron/probe", "{}")
-	if !strings.Contains(w.Body.String(), `"ok":true`) || !strings.Contains(w.Body.String(), "https://home.example:8101") {
-		t.Errorf("reachable: %s", w.Body)
-	}
-	if !r.shell.RemoteActive() {
-		t.Error("a successful probe should mark the window as heading for the remote page")
-	}
-	if last := r.probed[len(r.probed)-1]; last != "https://home.example:8101" {
-		t.Errorf("probed %q, want the active server only", last)
-	}
-
-	if got := r.do("GET", "/__holocron/probe", "").Code; got != http.StatusMethodNotAllowed {
-		t.Errorf("GET probe = %d", got)
-	}
-	// Serving the start page again (reconnect, switch) clears the remote mark.
-	r.do("GET", "/", "")
-	if r.shell.RemoteActive() {
-		t.Error("the start page should clear the remote mark")
-	}
-
-	// On this computer there is nothing to probe.
-	local := newRig(settings.Settings{})
-	if w := local.do("POST", "/__holocron/probe", "{}"); w.Code != http.StatusConflict || len(local.probed) != 0 {
-		t.Errorf("probe while local: %d, probed %v", w.Code, local.probed)
-	}
-}
-
-func TestScopeEndpointSwitches(t *testing.T) {
-	r := newRig(twoServers())
-	if w := r.do("POST", "/__holocron/scope", `{"scope":"local"}`); w.Code != 200 {
-		t.Fatalf("scope local: %d %s", w.Code, w.Body)
-	}
-	if !r.shell.Info().Local() || r.store.st.ActiveScope != "" {
-		t.Error("the connecting page's button must switch to this computer and remember it")
-	}
-	if body := r.do("GET", "/", "").Body.String(); body != "bundled:/" {
-		t.Errorf("after switching back / is the bundled UI, got %q", body)
-	}
-	if w := r.do("POST", "/__holocron/scope", `{"scope":"b"}`); w.Code != 200 || r.shell.Scope() != "b" {
-		t.Errorf("scope b: %d %s", w.Code, w.Body)
-	}
-	if w := r.do("POST", "/__holocron/scope", `{"scope":"gone"}`); w.Code != http.StatusBadRequest || r.shell.Scope() != "b" {
-		t.Errorf("unknown scope: %d %s", w.Code, w.Body)
-	}
-	if r.changed != 2 {
-		t.Errorf("the menu must be told about each change, got %d", r.changed)
-	}
-	if got := r.do("GET", "/__holocron/scope", "").Code; got != http.StatusMethodNotAllowed {
-		t.Errorf("GET scope = %d", got)
-	}
-}
-
-func TestURLEndpointEditsTheActiveServer(t *testing.T) {
-	r := newRig(twoServers())
-	w := r.do("POST", "/__holocron/url", `{"url":"https://other.example:1234/"}`)
-	info := r.shell.Info()
-	if w.Code != 200 || info.Servers[0].URL != "https://other.example:1234" || info.Servers[0].Name != "Home" || info.Servers[1].URL != "https://work.example" {
-		t.Errorf("url: %d %s %+v", w.Code, w.Body, info.Servers)
-	}
-	w = r.do("POST", "/__holocron/url", `{"url":"gopher://x"}`)
-	if w.Code != http.StatusBadRequest || r.shell.Info().Servers[0].URL != "https://other.example:1234" {
-		t.Errorf("bad address: %d %s", w.Code, w.Body)
-	}
-	w = r.do("POST", "/__holocron/url", `{"url":"https://work.example"}`)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("an address already saved for another server: %d %s", w.Code, w.Body)
-	}
-	r.store.saveErr = errors.New("disk full")
-	if w = r.do("POST", "/__holocron/url", `{"url":"https://ok.example"}`); w.Code != http.StatusInternalServerError {
-		t.Errorf("save failure should be a 500, got %d", w.Code)
-	}
-	local := newRig(settings.Settings{})
-	if w := local.do("POST", "/__holocron/url", `{"url":"https://ok.example"}`); w.Code != http.StatusConflict || len(local.store.st.Servers) != 0 {
-		t.Errorf("url while local: %d", w.Code)
-	}
-}
-
-func TestSwitchEndpointOnlyFromTheRemotePage(t *testing.T) {
-	r := newRig(twoServers())
-
-	// Before the window reached the server's page: nothing changes, the window is
-	// just brought home to the start page.
-	w := r.do("GET", "/__holocron/switch?s=local", "")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
-		t.Errorf("switch before landing: %d %q", w.Code, w.Header().Get("Location"))
-	}
-	if r.shell.Scope() != "a" || r.store.saves != 0 {
-		t.Error("a switch request while the window is not on a server's page must change nothing")
-	}
-
-	r.do("POST", "/__holocron/probe", "{}") // the window landed on server a
-	w = r.do("GET", "/__holocron/switch?s=b", "")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || r.shell.Scope() != "b" || r.store.st.ActiveScope != "b" {
-		t.Errorf("switch to another server: %d %q scope=%s", w.Code, w.Header().Get("Location"), r.shell.Scope())
-	}
-	if r.changed != 1 {
-		t.Errorf("the menu must be told, got %d", r.changed)
-	}
-
-	r.do("POST", "/__holocron/probe", "{}")
-	w = r.do("GET", "/__holocron/switch?s=local&manage=1", "")
-	if w.Header().Get("Location") != "/#manage-servers" || !r.shell.Info().Local() {
-		t.Errorf("switch to this computer with the server list: %q local=%v", w.Header().Get("Location"), r.shell.Info().Local())
-	}
-
-	// An unknown scope is ignored, and the mark that lets the page change the
-	// scope is gone once the scope changed: a second beacon does nothing.
-	r.do("POST", "/__holocron/scope", `{"scope":"a"}`)
-	r.do("POST", "/__holocron/probe", "{}")
-	if w = r.do("GET", "/__holocron/switch?s=nope", ""); w.Header().Get("Location") != "/" || r.shell.Scope() != "a" {
-		t.Errorf("unknown scope: %q scope=%s", w.Header().Get("Location"), r.shell.Scope())
-	}
-	r.do("GET", "/__holocron/switch?s=b", "")
-	r.do("GET", "/__holocron/switch?s=local", "")
-	if r.shell.Scope() != "b" {
-		t.Errorf("once the window left the server's page it cannot switch again, scope=%s", r.shell.Scope())
-	}
-}
-
-func TestOpenEndpointOnlyForRemotePageAndWebURLs(t *testing.T) {
-	r := newRig(twoServers())
-	open := func(u string) int { return r.do("GET", "/__holocron/open?u="+u, "").Code }
-
-	if open("https%3A%2F%2Fgithub.com%2Fgerp93") != http.StatusForbidden {
-		t.Error("open must be refused while the window is not on a server's page")
-	}
-	r.probe = nil
-	r.do("POST", "/__holocron/probe", "{}")
-	if got := open("https%3A%2F%2Fgithub.com%2Fgerp93"); got != http.StatusNoContent {
-		t.Fatalf("open = %d", got)
-	}
-	if len(r.opened) != 1 || r.opened[0] != "https://github.com/gerp93" {
-		t.Errorf("opened %v", r.opened)
-	}
-	for _, bad := range []string{"file%3A%2F%2F%2Fc%3A%2Fwindows%2Fsystem32%2Fcalc.exe", "javascript%3Aalert(1)", "calc.exe", ""} {
-		if open(bad) != http.StatusForbidden {
-			t.Errorf("open(%q) should be refused", bad)
+		// It may frame the active server's origin and nothing else.
+		if csp := w.Header().Get("Content-Security-Policy"); csp != "frame-src https://home.example:8101" {
+			t.Errorf("%s: CSP = %q", p, csp)
 		}
 	}
-	if len(r.opened) != 1 {
-		t.Errorf("refused links were opened anyway: %v", r.opened)
+	if len(r.probed) != 0 {
+		t.Error("serving the page must not contact the server; the page asks for that itself")
 	}
-}
+	if w := r.do("GET", "/assets/app.js", ""); w.Body.String() != "bundled:/assets/app.js" || w.Header().Get("Content-Security-Policy") != "" {
+		t.Errorf("other paths come from the bundle untouched, got %q %q", w.Body.String(), w.Header().Get("Content-Security-Policy"))
+	}
 
-func TestCheckRemote(t *testing.T) {
-	r := newRig(twoServers())
-	ctx := context.Background()
-	r.probe = errors.New("down")
-	if r.shell.CheckRemote(ctx) {
-		t.Error("nothing to fall back from before the window reached the server")
+	// On this computer the page frames nothing.
+	r.shell.Select(ScopeLocal)
+	if csp := r.do("GET", "/", "").Header().Get("Content-Security-Policy"); csp != "frame-src 'none'" {
+		t.Errorf("this computer: CSP = %q", csp)
 	}
-	r.probe = nil
-	r.do("POST", "/__holocron/probe", "{}")
-	if r.shell.CheckRemote(ctx) {
-		t.Error("a reachable server needs no fallback")
-	}
-	r.probe = errors.New("down")
-	if !r.shell.CheckRemote(ctx) {
-		t.Error("an unreachable server after landing there must fall back to the retry page")
-	}
-	if r.shell.RemoteActive() {
-		t.Error("fallback should clear the remote mark")
-	}
-}
-
-func TestShellGuardScriptUsesTheActiveServer(t *testing.T) {
-	r := newRig(twoServers())
-	js := r.shell.GuardScript()
-	if !strings.Contains(js, `"https://home.example:8101"`) || !strings.Contains(js, `{"id":"b","name":"Work","active":false}`) {
-		t.Errorf("script: %s", js)
-	}
+	// Following the scope as it changes.
 	r.shell.Select("b")
-	if js = r.shell.GuardScript(); !strings.Contains(js, `"https://work.example"`) {
-		t.Error("the script follows the active server")
+	if csp := r.do("GET", "/", "").Header().Get("Content-Security-Policy"); csp != "frame-src https://work.example" {
+		t.Errorf("server b: CSP = %q", csp)
 	}
 }
 
-// The page the window shows, end to end over real HTTP: a server that is up,
-// one that answers 502 (tailscale serve with the web server behind it down), and
-// a port nothing listens on.
-func TestConnectingFlowOverRealHTTP(t *testing.T) {
-	status := 200
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
-	defer up.Close()
-
-	st := &fakeStore{st: settings.Settings{
-		Servers:     []settings.Server{{ID: "x", Name: "Test", URL: up.URL}},
-		ActiveScope: "x",
-	}}
-	shell := New(Config{Load: st.load, Save: st.save}) // the real Probe
-	h := shell.Middleware(http.NotFoundHandler())
-	probe := func() string {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("POST", "/__holocron/probe", nil))
-		return w.Body.String()
+func TestShellCheck(t *testing.T) {
+	r := newRig(twoServers())
+	r.check = Result{OK: false, Error: "It did not answer in time."}
+	if res := r.shell.Check(context.Background(), "a"); res.OK || res.Error == "" || res.URL != "https://home.example:8101" {
+		t.Errorf("unreachable: %+v", res)
 	}
+	r.check = Result{OK: true, CanFrame: false, FrameNote: "x"}
+	if res := r.shell.Check(context.Background(), "b"); !res.OK || res.CanFrame || res.URL != "https://work.example" {
+		t.Errorf("blocked: %+v", res)
+	}
+	n := len(r.probed)
+	if res := r.shell.Check(context.Background(), "gone"); res.OK || res.Error == "" || len(r.probed) != n {
+		t.Errorf("an unknown server is refused without contacting anything: %+v", res)
+	}
+	if res := r.shell.Check(context.Background(), ScopeLocal); res.OK || len(r.probed) != n {
+		t.Errorf("this computer is never checked: %+v", res)
+	}
+}
 
-	if body := probe(); !strings.Contains(body, `"ok":true`) {
-		t.Errorf("up: %s", body)
+// Check against real HTTP servers: reachable and framable, reachable but
+// forbidding framing, down, and unreachable.
+func TestCheckOverRealHTTP(t *testing.T) {
+	var headers map[string]string
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range headers {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	shell := "http://wails.localhost"
+
+	headers = map[string]string{}
+	if res := Check(context.Background(), srv.URL, shell); !res.OK || !res.CanFrame {
+		t.Errorf("plain server: %+v", res)
+	}
+	headers = map[string]string{"X-Frame-Options": "DENY", "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"}
+	res := Check(context.Background(), srv.URL, shell)
+	if !res.OK || res.CanFrame || !strings.Contains(res.FrameNote, "frame-ancestors") {
+		t.Errorf("v0.1.36-style headers: %+v", res)
+	}
+	headers = map[string]string{"Content-Security-Policy": "default-src 'self'; frame-ancestors http://wails.localhost wails://wails"}
+	if res := Check(context.Background(), srv.URL, shell); !res.OK || !res.CanFrame {
+		t.Errorf("desktop app allowed: %+v", res)
+	}
+	status, headers = 403, map[string]string{"X-Frame-Options": "DENY"}
+	if res := Check(context.Background(), srv.URL, shell); !res.OK || res.CanFrame {
+		t.Errorf("a refusal still answers, and its headers count: %+v", res)
 	}
 	status = 502
-	if body := probe(); !strings.Contains(body, `"ok":false`) || !strings.Contains(body, "502") {
-		t.Errorf("502: %s", body)
+	if res := Check(context.Background(), srv.URL, shell); res.OK || !strings.Contains(res.Error, "502") {
+		t.Errorf("502: %+v", res)
 	}
-	up.Close()
-	if body := probe(); !strings.Contains(body, `"ok":false`) {
-		t.Errorf("closed: %s", body)
+	srv.Close()
+	if res := Check(context.Background(), srv.URL, shell); res.OK || res.Error == "" {
+		t.Errorf("closed: %+v", res)
 	}
 }

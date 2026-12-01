@@ -149,6 +149,66 @@ func TestIndexIsMarkedAsWeb(t *testing.T) {
 	}
 }
 
+// By default the UI cannot be framed by anything; the desktop app's origins can
+// be allowed, and nothing else about access changes.
+func TestFramingIsForbiddenUnlessAllowed(t *testing.T) {
+	srv, _ := newTestServer(t)
+	rec := do(srv, "GET", "/", "", withLogin(nil))
+	if rec.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Errorf("default must forbid framing: XFO=%q CSP=%q", rec.Header().Get("X-Frame-Options"), rec.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestFramingCanBeAllowedForTheDesktopApp(t *testing.T) {
+	hub := NewHub()
+	srv, err := New(Config{
+		API: &fakeAPI{}, Hub: hub, Assets: testAssets,
+		AllowedLogins:  []string{"kaleb@example.com"},
+		FrameAncestors: []string{"http://wails.localhost", " wails://wails "},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/assets/app.js", "/healthz"} {
+		rec := do(srv, "GET", path, "", withLogin(nil))
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "frame-ancestors http://wails.localhost wails://wails;") {
+			t.Errorf("%s: CSP = %q", path, csp)
+		}
+		if strings.Contains(csp, "'none'") && strings.Contains(csp, "frame-ancestors 'none'") {
+			t.Errorf("%s: still forbids framing: %q", path, csp)
+		}
+		if rec.Header().Get("X-Frame-Options") != "" {
+			t.Errorf("%s: X-Frame-Options cannot name an origin and would block the frame: %q", path, rec.Header().Get("X-Frame-Options"))
+		}
+		// Everything else in the policy is unchanged.
+		for _, want := range []string{"default-src 'self'", "connect-src 'self'", "base-uri 'none'", "form-action 'none'"} {
+			if !strings.Contains(csp, want) {
+				t.Errorf("%s: CSP lost %q: %q", path, want, csp)
+			}
+		}
+		if rec.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: other headers changed", path)
+		}
+	}
+	// The access check is the same as ever: no login, no UI, framed or not.
+	if rec := do(srv, "GET", "/", "", nil); rec.Code != http.StatusForbidden {
+		t.Errorf("without a login: %d", rec.Code)
+	}
+}
+
+func TestFrameAncestorsMustBePlainOrigins(t *testing.T) {
+	for _, bad := range []string{"*", "https://*.example.com", "http://a.example/path", "'self'", "http://a.example; script-src *", "wails.localhost", "https://a.example https://b.example"} {
+		_, err := New(Config{
+			API: &fakeAPI{}, Hub: NewHub(), Assets: testAssets,
+			AllowedLogins: []string{"a@example.com"}, FrameAncestors: []string{bad},
+		})
+		if err == nil {
+			t.Errorf("frame ancestor %q should be refused", bad)
+		}
+	}
+}
+
 func call(srv http.Handler, method, body string, extra map[string]string) *httptest.ResponseRecorder {
 	h := withLogin(map[string]string{"Content-Type": "application/json"})
 	for k, v := range extra {

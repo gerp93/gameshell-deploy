@@ -52,6 +52,12 @@ body {
   font-weight: 600;
 }
 
+/* The scope bar sits right after the title, so it is in the same place on this
+   computer and on a deploy server; the other controls go to the right. */
+.app-header .scope-switcher {
+  margin-right: auto;
+}
+
 .header-actions {
   display: flex;
   align-items: center;
@@ -1106,4 +1112,53 @@ html.web .desktop-only {
 
 .server-list .dim {
   opacity: 0.7;
+}
+
+/* --- a deploy server's page in the window (remoteApp.ts) ------------------ */
+
+.remote-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.remote-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--bg, transparent);
+}
+
+.remote-frame[hidden],
+.remote-status[hidden] {
+  display: none;
+}
+
+.remote-status {
+  max-width: 38rem;
+  margin: 3rem auto;
+  padding: 0 1.5rem;
+}
+
+.remote-status h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.remote-status .addr {
+  font-family: ui-monospace, Consolas, monospace;
+  opacity: 0.85;
+  word-break: break-all;
+}
+
+.remote-status p {
+  line-height: 1.45;
+}
+
+.remote-status button {
+  margin: 0 0.5rem 0.5rem 0;
 }

@@ -2,19 +2,24 @@ package main
 
 // The desktop window's connection scope: this computer (the bundled UI) or one
 // of the saved servers' hosted web UIs. The logic lives in package connection;
-// this file is the Wails wiring (menu, window navigation, the bound methods the
+// this file is the Wails wiring (menu, window title, the bound methods the
 // bundled UI calls).
 //
-// While a server is the active scope the webview is navigated to that server's
-// origin. Wails refuses bridge messages from any origin but its own, so that page
-// can call none of the Go methods bound here. Wails v2 has no navigation or
-// new-window hook, so links that leave the server are caught by a small script
-// injected into the page (connection.GuardScript), which also adds the floating
-// scope switcher; both talk to the shell's endpoints on the app's own origin.
+// The window always shows the bundled UI. Its header has the scope bar
+// ([ This computer | server | … ], frontend/src/connectionSwitcher.ts), the same
+// component in the same place in every scope. On this computer, the rest of the
+// page is the deploy tool. For a deploy server the rest of the page is the
+// server's own web UI in a frame (frontend/src/remoteApp.ts), so the bar belongs
+// to this app and nothing is injected into the server's page. The frame has no
+// bridge to this app: Wails drops bridge messages from any origin but its own,
+// so the server's page can call none of the Go methods bound here.
+//
+// The native menu, Ctrl+Shift+L (a menu accelerator the window handles itself)
+// and the window title are extras on top of the bar, and the --local start option
+// is the last resort (see package connection's native.go).
 
 import (
 	"context"
-	"encoding/json"
 	goruntime "runtime"
 	"strings"
 
@@ -26,7 +31,7 @@ import (
 )
 
 // appBase is the app's own origin as the webview sees it (the start URL Wails
-// uses): the host the shell's endpoints are reached on.
+// uses): the origin a deploy server must allow as a frame ancestor.
 func appBase() string {
 	if goruntime.GOOS == "windows" {
 		return "http://wails.localhost"
@@ -35,32 +40,20 @@ func appBase() string {
 }
 
 func (a *App) initConnection() {
-	a.shell = connection.New(connection.Config{
-		AppBase: appBase(),
-		OpenExternal: func(rawURL string) {
-			runtime.BrowserOpenURL(a.ctx, rawURL)
-		},
-		// The scope changed through the shell's own endpoints (the connecting
-		// page, the injected switcher): the menu's check mark follows.
-		OnChange: func() {
-			if a.ctx != nil {
-				runtime.MenuSetApplicationMenu(a.ctx, a.appMenu())
-			}
-		},
-	})
+	a.shell = connection.New(connection.Config{AppBase: appBase()})
 }
 
-// GetConnection reports the active scope and the saved servers (for the bundled
-// UI's scope switcher).
+// GetConnection reports the active scope and the saved servers (for the scope bar).
 func (a *App) GetConnection() connection.Info {
 	return a.shell.Info()
 }
 
-// changed rebuilds the menu after a bound method changed the scope or servers.
-// The bundled UI then reloads the window, which shows the new scope.
+// changed rebuilds the menu and title after a bound method changed the scope or
+// servers. The bundled UI then reloads the window, which shows the new scope.
 func (a *App) changed(info connection.Info, err error) (connection.Info, error) {
 	if err == nil {
 		runtime.MenuSetApplicationMenu(a.ctx, a.appMenu())
+		a.refreshTitle()
 	}
 	return info, err
 }
@@ -87,20 +80,31 @@ func (a *App) RemoveServer(id string) (connection.Info, error) {
 	return a.changed(a.shell.RemoveServer(id))
 }
 
+// CheckServer asks whether the saved server id answers and allows the window to
+// show it in a frame. The scope bar's page calls it when the scope is a server;
+// it is the only time a server is contacted.
+func (a *App) CheckServer(id string) connection.Result {
+	return a.shell.Check(a.ctx, id)
+}
+
 // menuLabel keeps a server's name from being read as a menu accelerator ("&").
 func menuLabel(name string) string {
 	return strings.ReplaceAll(name, "&", "&&")
 }
 
-// appMenu is the whole menu bar: one Connection menu listing this computer and
-// every saved server (the active one checked), so the scope can be changed and a
-// dropped connection retried from whichever page the window shows (a server's
-// page has no bridge to this app).
+// homeShortcut is the native way back to this computer. A menu accelerator is
+// handled by the window before the page (or the frame) sees the key, so it works
+// whatever the window shows.
+func homeShortcut() *keys.Accelerator { return keys.Combo("l", keys.CmdOrCtrlKey, keys.ShiftKey) }
+
+// appMenu is the whole menu bar: a Deploy server menu listing this computer
+// (Ctrl+Shift+L) and every saved server (the active one checked), and a Help menu
+// that says how to get back. It repeats the scope bar; it is not the way to rely on.
 func (a *App) appMenu() *menu.Menu {
 	info := a.shell.Info()
 	m := menu.NewMenu()
 	conn := m.AddSubmenu("Deploy server")
-	conn.AddRadio(connection.LocalName, info.Local(), nil, func(*menu.CallbackData) {
+	conn.AddRadio(connection.LocalName, info.Local(), homeShortcut(), func(*menu.CallbackData) {
 		a.switchTo(connection.ScopeLocal)
 	})
 	for _, sv := range info.Servers {
@@ -111,12 +115,27 @@ func (a *App) appMenu() *menu.Menu {
 	}
 	conn.AddSeparator()
 	conn.AddText("Manage deploy servers…", nil, func(*menu.CallbackData) {
-		a.manageServers()
+		// The scope bar's dialog, in whichever scope the window is.
+		runtime.EventsEmit(a.ctx, "manage-servers")
 	})
 	conn.AddText("Reload / reconnect", keys.CmdOrCtrl("r"), func(*menu.CallbackData) {
 		runtime.WindowReloadApp(a.ctx)
 	})
+	help := m.AddSubmenu("Help")
+	help.AddText("Getting back to this computer…", nil, func(*menu.CallbackData) {
+		_, _ = runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{
+			Type:    runtime.InfoDialog,
+			Title:   "gameshell-deploy",
+			Message: connection.BackHelp,
+		})
+	})
 	return m
+}
+
+func (a *App) refreshTitle() {
+	if a.ctx != nil {
+		runtime.WindowSetTitle(a.ctx, connection.WindowTitle(a.shell.Info()))
+	}
 }
 
 func (a *App) switchTo(scope string) {
@@ -131,30 +150,8 @@ func (a *App) switchTo(scope string) {
 	runtime.WindowReloadApp(a.ctx)
 }
 
-// manageServers brings the window back to this computer with the Manage servers
-// dialog open (the bundled UI opens it for the #manage-servers address). Works
-// from a server's page too: the address is the app's own origin.
-func (a *App) manageServers() {
-	if _, err := a.changed(a.shell.Select(connection.ScopeLocal)); err != nil {
-		return
-	}
-	target, _ := json.Marshal(appBase() + "/#manage-servers")
-	runtime.WindowExecJS(a.ctx, "window.location.href = "+string(target)+";")
-}
-
-// domReady runs after every page load in the window. When the page is a
-// server's it installs the link guard and the floating scope switcher, and
-// re-checks that the server really answers: a load that failed leaves the
-// browser's own error page, which has no way back, so the window is sent to the
-// connecting page instead (it retries).
+// domReady runs after every page load in the window: it names the scope in the
+// native title bar, which no page can cover.
 func (a *App) domReady(ctx context.Context) {
-	if !a.shell.RemoteActive() {
-		return
-	}
-	runtime.WindowExecJS(ctx, a.shell.GuardScript())
-	go func() {
-		if a.shell.CheckRemote(ctx) {
-			runtime.WindowReloadApp(ctx)
-		}
-	}()
+	runtime.WindowSetTitle(ctx, connection.WindowTitle(a.shell.Info()))
 }
