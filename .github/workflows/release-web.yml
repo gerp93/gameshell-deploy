@@ -4,6 +4,11 @@
 # once their `release` job has finished — a plain Go build, no Wails, GTK or
 # webkit, so it needs no display libraries and runs on any x86-64 Linux box.
 #
+# It can also be run by hand from the Actions tab (or `gh workflow run
+# release-web.yml -f version=v1.2.3`) to attach the web assets to a release
+# that already exists — e.g. one whose macOS build was cancelled. Re-running is
+# safe: uploads use --clobber, so existing assets are replaced.
+#
 # Assets (all attached to the release for `version`):
 #   gameshell-deploy-web-linux-amd64          the server binary (frontend embedded)
 #   gameshell-deploy-web-linux-amd64.sha256   its checksum (sha256sum format)
@@ -21,6 +26,12 @@ on:
         description: 'Release tag to attach the assets to, e.g. "v1.2.3"'
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to attach the assets to, e.g. "v1.2.3"'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -29,6 +40,19 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
+      # Fail fast and clearly if there is nothing to attach to (the desktop
+      # build never published, or the tag is mistyped) rather than building
+      # first and failing at the upload.
+      - name: Check the release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            echo "::error::Release $VERSION does not exist in $GITHUB_REPOSITORY — nothing to attach the web assets to. Publish the release first (Auto Release / Cut Release), then re-run."
+            exit 1
+          fi
+
       - name: Check out the tagged commit
         uses: actions/checkout@v4
         with:

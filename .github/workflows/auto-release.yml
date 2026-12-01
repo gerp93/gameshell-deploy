@@ -45,8 +45,16 @@ jobs:
       contents: write
 
   # The headless web front end (linux/amd64), attached to the release above.
+  # It must not depend on every desktop platform building: if one platform's
+  # runner (usually macOS) is cancelled, `release` reports failure even though
+  # the release was published, and a plain `needs` would then skip this job and
+  # leave the release without the web binary the Holocron updates from. So run
+  # whenever the `version` job succeeded (and the run was not cancelled as a
+  # whole); release-web.yml's first step fails clearly if the release does not
+  # exist.
   web:
     needs: [version, release]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.new_tag != '' }}
     uses: ./.github/workflows/release-web.yml
     with:
       version: ${{ needs.version.outputs.new_tag }}
