@@ -942,3 +942,55 @@ html.web .desktop-only {
     min-width: 0;
   }
 }
+
+/* --- connection dialog (desktop shell: optionally show a Holocron web UI) --- */
+
+.connection-dialog {
+  max-width: 520px;
+  width: calc(100% - 48px);
+  padding: 20px 24px;
+  border: 1px solid var(--border, #6b7488);
+  border-radius: 10px;
+  background: var(--panel-bg, var(--bg, Canvas));
+  color: inherit;
+}
+
+.connection-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.connection-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.connection-dialog p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.connection-dialog label {
+  display: block;
+  margin: 6px 0;
+}
+
+.connection-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+}
+
+.connection-dialog .connection-error {
+  color: #e5736b;
+  min-height: 1.2em;
+}
+
+.connection-dialog .connection-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.connection-dialog .spacer {
+  flex: 1;
+}

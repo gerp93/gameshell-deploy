@@ -71,6 +71,17 @@ export interface Settings {
   lastAppName: string;
   theme: string;
   rememberSecrets: boolean;
+  // "" / "local" (this computer) or "holocron"; see connectionSwitcher.ts.
+  connection: string;
+  holocronURL: string;
+}
+
+// The desktop window's connection choice (desktop shell only; the web UI is
+// already the Holocron's page and has no such choice).
+export interface ConnectionInfo {
+  mode: "local" | "holocron";
+  holocronURL: string;
+  defaultURL: string;
 }
 
 export interface SecretsBundle {
@@ -281,6 +292,9 @@ export const checkExtraSecret = (
 // Tests a check spec that may not be saved yet (the Config tab's editor).
 export const testSecretCheck = (spec: string, value: string): Promise<SecretCheckResult> =>
   Backend.TestSecretCheck(spec, value) as Promise<SecretCheckResult>;
+export const getConnection = (): Promise<ConnectionInfo> => Backend.GetConnection() as Promise<ConnectionInfo>;
+export const setConnection = (mode: "local" | "holocron", url: string): Promise<ConnectionInfo> =>
+  Backend.SetConnection(mode, url) as Promise<ConnectionInfo>;
 export const getVersion = (): Promise<string> => Backend.GetVersion();
 export const configuredSecretChecks =(opsDir: string, appName: string, envNames: string[]): Promise<string[]> =>
   Backend.ConfiguredSecretChecks(opsDir, appName, envNames);
