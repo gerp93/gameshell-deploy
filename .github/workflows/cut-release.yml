@@ -21,6 +21,11 @@ on:
         description: 'Version to release, e.g. "1.2.3" or "v1.2.3"'
         required: true
         type: string
+      platforms:
+        description: 'Platforms to build and publish: any of windows, linux, macos, comma-separated. Drop macos (windows,linux) for a release that must not wait on a macOS runner.'
+        required: false
+        type: string
+        default: 'windows,linux,macos'
 
 permissions:
   contents: write
@@ -77,6 +82,7 @@ jobs:
       extra_stage_paths: "create.sh delete.sh redeploy.sh funnel.sh targets README.md CLAUDE.md templates deploy.conf.template games"
       windows_installer_scope: perUser
       windows_installer_preserve_paths: games
+      platforms: ${{ inputs.platforms }}
     permissions:
       contents: write
 
