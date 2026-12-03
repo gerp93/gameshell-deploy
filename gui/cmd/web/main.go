@@ -41,7 +41,17 @@ const (
 	envOpsDir      = "GAMESHELL_DEPLOY_OPS_DIR"
 	envHome        = "GAMESHELL_DEPLOY_HOME"
 	envDesktopApp  = "GAMESHELL_DEPLOY_ALLOW_DESKTOP_APP"
+	// envSecretsSource is free text saying where the server's secrets come from
+	// ("Infisical vault: project gameshell, environment prod, path /"); the UI
+	// shows it so you know where to edit a secret. Not a secret itself.
+	envSecretsSource = "GAMESHELL_DEPLOY_SECRETS_SOURCE"
 )
+
+// errReload is what run returns after a "Reload secrets" request. It is an
+// error on purpose: the process must exit non-zero for a supervisor with
+// Restart=on-failure (the Holocron's systemd unit) to start it again, and the
+// restart is what reads the secrets afresh.
+var errReload = errors.New("reloading: exiting so the service manager restarts it and reads the secrets again")
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -116,11 +126,19 @@ func run(args []string) error {
 		return err
 	}
 	hub := web.NewHub()
+	reload := make(chan struct{}, 1)
 	app := backend.New(backend.Options{
-		Version: version,
-		Emit:    hub.Publish,
-		Web:     true,
-		OpsDir:  ops,
+		Version:       version,
+		Emit:          hub.Publish,
+		Web:           true,
+		OpsDir:        ops,
+		SecretsSource: os.Getenv(envSecretsSource),
+		Reload: func() {
+			select {
+			case reload <- struct{}{}:
+			default:
+			}
+		},
 	})
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	var frameAncestors []string
@@ -163,6 +181,14 @@ func run(args []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		return httpSrv.Shutdown(ctx)
+	case <-reload:
+		logger.Printf("reload requested: exiting to read the secrets again")
+		// Open event streams would hold a graceful shutdown up, so give it only a
+		// moment; nothing is running (ReloadSecrets drained the runner first).
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(ctx)
+		return errReload
 	}
 }
 

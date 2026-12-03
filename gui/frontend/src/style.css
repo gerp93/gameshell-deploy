@@ -1217,3 +1217,16 @@ html.framed .app-header {
 .remote-status button {
   margin: 0 0.5rem 0.5rem 0;
 }
+
+/* Web UI: a secret's state and where to edit it, in place of an input. */
+.secret-status.ok {
+  color: var(--ok);
+}
+
+.secret-status.fail {
+  color: var(--fail);
+}
+
+.secrets-panel {
+  margin: 0 0 0.75rem;
+}
