@@ -69,11 +69,22 @@ type Options struct {
 	OpsDir string
 	// LookupEnv reads one operator secret. Nil means platform.LookupEnv.
 	LookupEnv func(name string) string
+	// SecretsSource says in plain words where the server's secrets come from
+	// ("Infisical vault: project gameshell, environment prod, path /"). Web only;
+	// shown in the UI so it can point at the place to edit them. Empty means
+	// "the server's environment".
+	SecretsSource string
+	// Reload makes the server restart so its secrets are read again (the web
+	// command exits and its supervisor starts it). Web only; nil means the UI
+	// offers no reload button.
+	Reload func()
 }
 
 // App is the bound backend. Its exported methods are the whole API surface.
 type App struct {
 	opts Options
+	// drain is scriptrunner.Drain; a field so tests don't flip the process-wide flag.
+	drain func() bool
 }
 
 // New returns an App.
@@ -84,7 +95,7 @@ func New(opts Options) *App {
 	if opts.LookupEnv == nil {
 		opts.LookupEnv = platform.LookupEnv
 	}
-	return &App{opts: opts}
+	return &App{opts: opts, drain: scriptrunner.Drain}
 }
 
 func (a *App) context() context.Context {
@@ -536,6 +547,50 @@ func (a *App) TestSecretCheck(spec, value string) (secretcheck.Result, error) {
 // in main.go) — "0.0.0-dev" for a local build.
 func (a *App) GetVersion() string {
 	return a.opts.Version
+}
+
+// SecretsInfo tells the web UI where the server's secrets live and whether it
+// can reload them. On the desktop app it is all zero values and the UI shows
+// nothing extra: secrets are typed in and kept in the OS keychain there.
+type SecretsInfo struct {
+	// Web is true only for the headless web server.
+	Web bool `json:"web"`
+	// Source is where the secrets come from, in words ("the server's
+	// environment" when nothing more specific was configured).
+	Source string `json:"source"`
+	// CanReload is whether ReloadSecrets works.
+	CanReload bool `json:"canReload"`
+}
+
+// GetSecretsInfo is described on SecretsInfo.
+func (a *App) GetSecretsInfo() SecretsInfo {
+	if !a.opts.Web {
+		return SecretsInfo{}
+	}
+	source := strings.TrimSpace(a.opts.SecretsSource)
+	if source == "" {
+		source = "the server's environment"
+	}
+	return SecretsInfo{Web: true, Source: source, CanReload: a.opts.Reload != nil}
+}
+
+// ReloadSecrets restarts the web server so it reads its secrets again (they are
+// loaded once, when it starts). It refuses while a create, delete or redeploy is
+// running, and from then on stops new ones from starting, so a run is never cut
+// off. The restart happens a moment after the call returns so the browser gets
+// its answer first.
+func (a *App) ReloadSecrets() error {
+	if !a.opts.Web || a.opts.Reload == nil {
+		return errWebDisabled("reloading secrets")
+	}
+	if !a.drain() {
+		return fmt.Errorf("a deploy, redeploy or teardown is running; wait for it to finish, then reload")
+	}
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		a.opts.Reload()
+	}()
+	return nil
 }
 
 // ConfiguredSecretChecks returns which of envNames (resolved extra env var

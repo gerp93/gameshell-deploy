@@ -8,6 +8,7 @@
 //     operator typed it themselves and it's about to be saved
 
 import { IS_WEB, type SecretCheckResult } from "./api";
+import { secretsSource, secretsSourceLoaded } from "./secretsSource";
 
 let nextRadioGroupID = 0;
 
@@ -67,6 +68,9 @@ export function createSecretField(
   // The web UI never takes a secret from the browser: the server reads its own
   // environment, and the field only shows whether a value is set there.
   if (IS_WEB) input.readOnly = true;
+  // The web UI shows no field at all (nothing can be typed or revealed there):
+  // webStatus below says whether the server has the secret and where to edit it.
+  if (IS_WEB) input.hidden = true;
 
   const radioGroup = document.createElement("div");
   radioGroup.className = "source-radio-group";
@@ -93,6 +97,19 @@ export function createSecretField(
 
   const hint = document.createElement("p");
   hint.className = "hint source-label";
+  hint.hidden = IS_WEB;
+
+  // Web UI only: "✓ Set — …" or "✗ Not set — …", naming the place to edit it.
+  const webStatus = document.createElement("p");
+  webStatus.className = "hint secret-status";
+  webStatus.hidden = !IS_WEB;
+  function paintWebStatus(isSet: boolean) {
+    const name = labelText.split(" ")[0];
+    webStatus.className = `hint secret-status ${isSet ? "ok" : "fail"}`;
+    webStatus.textContent = isSet
+      ? `✓ Set — read from ${secretsSource()}. To change it, edit ${name} there, then click Reload secrets.`
+      : `✗ Not set — add ${name} in ${secretsSource()}, then click Reload secrets.`;
+  }
 
   const checkRow = document.createElement("div");
   checkRow.className = "secret-check-row";
@@ -223,6 +240,7 @@ export function createSecretField(
   function applyLoaded(envValue: string, keyringValue: string) {
     lastEnvValue = envValue;
     lastKeyringValue = keyringValue;
+    if (IS_WEB) void secretsSourceLoaded.then(() => paintWebStatus(lastEnvValue !== ""));
     if (input.value || manuallyTyped) return;
     if (envValue && keyringValue && envValue !== keyringValue) {
       radioGroup.hidden = false;
@@ -266,7 +284,7 @@ export function createSecretField(
       : "";
   }
 
-  wrap.append(label, input, radioGroup, hint, checkRow);
+  wrap.append(label, input, radioGroup, hint, webStatus, checkRow);
   return {
     wrap,
     input,

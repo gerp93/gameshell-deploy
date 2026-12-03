@@ -375,8 +375,9 @@ tailscale serve --bg --https=443 http://127.0.0.1:8101
 `HOLOCRON_SSH_TARGET` are read by the server (and the scripts it starts) from
 its own environment; a systemd unit can fill that with, say,
 `infisical run -- gameshell-deploy-web-linux-amd64`. The browser is only told
-whether each name is set (the fields show "set on the server" or "not set",
-read-only); values are never sent to it, and a run ignores any secret the
+whether each name is set (each secret shows "Set" or "Not set" with the place
+to edit it, no input field; the place is `GAMESHELL_DEPLOY_SECRETS_SOURCE`);
+values are never sent to it, and a run ignores any secret the
 browser supplies and uses the environment's instead. Extra secrets are limited
 to the names the game's own `deploy.conf` declares. The OS-keychain "Remember
 secrets" feature, "Open data folder" / "Open backups folder" and "Check for
@@ -407,6 +408,7 @@ server needs, and only needs:
 | `DEPLOY_SQL_USER`, `DEPLOY_SQL_PASSWORD` | for DigitalOcean deploys | Database user for the new droplet's MariaDB. |
 | `GPG_PASSPHRASE` | for backups | Encrypts/decrypts the database backups. |
 | each game's `EXTRA_ENV_VARS` names | per game | e.g. `MYGAME_YT_API_KEY` for `EXTRA_ENV_VARS=+YT_API_KEY` with `ENV_VAR_PREFIX=MYGAME`. |
+| `GAMESHELL_DEPLOY_SECRETS_SOURCE` | no | Plain words saying where the secrets above live (e.g. `Infisical vault: project gameshell, environment prod, path /`), shown beside each secret so you know where to edit it. Not a secret. With it set, the page also gets a **Reload secrets** button: the secrets are read once at startup, so it makes the server exit non-zero (refused while a deploy/redeploy/teardown runs, and no new run can start from then on) for a supervisor with `Restart=on-failure` to start it again. |
 | `DIGITALOCEAN_ACCESS_TOKEN` | for DigitalOcean games | What `doctl` reads (the server runs `doctl` itself). |
 | `HOLOCRON_SSH_TARGET` | for home-server games | `user@host` the scripts ssh to. |
 

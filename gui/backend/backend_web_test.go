@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gameshell-deploy-gui/deployconf"
 	"gameshell-deploy-gui/paths"
@@ -47,6 +48,40 @@ func webApp(t *testing.T, env map[string]string) (*App, string) {
 }
 
 const secretValue = "hunter2-very-secret"
+
+func TestSecretsInfo(t *testing.T) {
+	app, _ := webApp(t, nil)
+	if got := app.GetSecretsInfo(); !got.Web || got.Source != "the server's environment" || got.CanReload {
+		t.Errorf("web app with nothing configured = %+v", got)
+	}
+	app.opts.SecretsSource = "Infisical vault: project gameshell, environment prod, path /"
+	app.opts.Reload = func() {}
+	if got := app.GetSecretsInfo(); got.Source != app.opts.SecretsSource || !got.CanReload {
+		t.Errorf("web app with a source and reload = %+v", got)
+	}
+	// The desktop app shows nothing extra.
+	if got := New(Options{}).GetSecretsInfo(); got != (SecretsInfo{}) {
+		t.Errorf("desktop app must report nothing: %+v", got)
+	}
+	if err := New(Options{}).ReloadSecrets(); err == nil {
+		t.Error("the desktop app has nothing to reload")
+	}
+}
+
+func TestReloadSecretsRestartsOnce(t *testing.T) {
+	app, _ := webApp(t, nil)
+	app.drain = func() bool { return true }
+	done := make(chan struct{}, 2)
+	app.opts.Reload = func() { done <- struct{}{} }
+	if err := app.ReloadSecrets(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Reload was never called")
+	}
+}
 
 func TestWebLoadSecretsNeverReturnsValues(t *testing.T) {
 	app, _ := webApp(t, map[string]string{

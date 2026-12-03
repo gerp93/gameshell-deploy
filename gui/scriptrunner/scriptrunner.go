@@ -123,6 +123,8 @@ type RedeployRequest struct {
 var (
 	runningMu   sync.Mutex
 	runningCmds = map[string]platform.Cmd{}
+	// draining is set by Drain; see there.
+	draining bool
 )
 
 // createArgs is create.sh's argument list for req.
@@ -556,11 +558,36 @@ func run(appName, opsDir, scriptPath string, args []string, env []string, label 
 func claim(appName string) error {
 	runningMu.Lock()
 	defer runningMu.Unlock()
+	if draining {
+		return fmt.Errorf("the service is reloading its secrets; try again in a few seconds")
+	}
 	if _, ok := runningCmds[appName]; ok {
 		return fmt.Errorf("a run is already in progress for %s", appName)
 	}
 	runningCmds[appName] = nil // reserve the slot before the process exists
 	return nil
+}
+
+// Drain stops new runs from starting, but only when none is in flight: it
+// reports false (and changes nothing) while a create, delete or redeploy is
+// running. The web service calls it before it exits to reload its secrets, so
+// a run can never be cut off by the reload or start just as it happens.
+func Drain() bool {
+	runningMu.Lock()
+	defer runningMu.Unlock()
+	if len(runningCmds) > 0 {
+		return false
+	}
+	draining = true
+	return true
+}
+
+// resumeAfterDrain undoes Drain. Tests only: in the service a drain ends with
+// the process exiting.
+func resumeAfterDrain() {
+	runningMu.Lock()
+	defer runningMu.Unlock()
+	draining = false
 }
 
 func release(appName string) {

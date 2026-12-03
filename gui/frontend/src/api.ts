@@ -343,6 +343,18 @@ export interface ConnectionCheck {
 }
 export const checkServer = (id: string): Promise<ConnectionCheck> => Backend.CheckServer(id) as Promise<ConnectionCheck>;
 export const getVersion = (): Promise<string> => Backend.GetVersion();
+// Where the web server's secrets live and whether it can reload them. Only
+// meaningful in the web UI (web is false on the desktop app, which keeps its
+// secrets in the OS keychain and shows nothing extra).
+export interface SecretsInfo {
+  web: boolean;
+  source: string;
+  canReload: boolean;
+}
+export const getSecretsInfo = (): Promise<SecretsInfo> => Backend.GetSecretsInfo() as Promise<SecretsInfo>;
+// Restarts the web server so it reads its secrets again; rejects while a run is
+// in progress.
+export const reloadSecrets = (): Promise<void> => Backend.ReloadSecrets();
 export const configuredSecretChecks =(opsDir: string, appName: string, envNames: string[]): Promise<string[]> =>
   Backend.ConfiguredSecretChecks(opsDir, appName, envNames);
 export const getOpsDir =(): Promise<string> => Backend.GetOpsDir();
