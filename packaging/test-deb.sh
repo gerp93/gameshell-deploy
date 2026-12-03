@@ -22,15 +22,18 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 [ "$(dpkg-deb -f "$DEB" Package)" = gameshell-deploy ] || fail "Package field is not gameshell-deploy"
 [ "$(dpkg-deb -f "$DEB" Version)" = "$VER" ] || fail "Version field is not $VER"
 [ "$(dpkg-deb -f "$DEB" Architecture)" = amd64 ] || fail "Architecture is not amd64"
-dpkg-deb -c "$DEB"
-dpkg-deb -c "$DEB" | awk '{print $6}' | sed 's|^\./||' | while IFS= read -r p; do
+LISTING="$(dpkg-deb -c "$DEB")"
+echo "$LISTING"
+while IFS= read -r p; do
   case "$p" in
     ''|opt/|opt/holocron/|opt/holocron/gameshell-deploy|opt/holocron/gameshell-deploy/*) ;;
     *) fail "the package ships a path outside $D: $p" ;;
   esac
   case "$p" in */start-with-vault.sh|*.service|*infisical.env) fail "the package ships a file that belongs to the box: $p" ;; esac
-done
-dpkg-deb -c "$DEB" | grep -q " \./opt/holocron/gameshell-deploy/gameshell-deploy-web$" || fail "binary missing from the package"
+done < <(printf '%s
+' "$LISTING" | awk '{print $6}' | sed 's|^\./||')
+printf '%s
+' "$LISTING" | grep -q " \./opt/holocron/gameshell-deploy/gameshell-deploy-web$" || fail "binary missing from the package"
 
 ###############################################################################
 # Stand-ins for the box's own files
