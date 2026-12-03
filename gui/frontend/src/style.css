@@ -1230,3 +1230,44 @@ html.framed .app-header {
 .secrets-panel {
   margin: 0 0 0.75rem;
 }
+
+/* Web UI: the DigitalOcean reaper's status (web only; hidden on desktop). */
+.reaper-panel {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.reaper-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.reaper-panel > summary.reaper-delete,
+.reaper-warning {
+  color: var(--fail);
+}
+
+.reaper-panel h4 {
+  margin: 0.75rem 0 0.3rem;
+}
+
+.reaper-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.reaper-table th,
+.reaper-table td {
+  padding: 0.2rem 0.4rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.reaper-outcome.deleted,
+.reaper-outcome.failed,
+.reaper-outcome.would-delete {
+  color: var(--fail);
+}

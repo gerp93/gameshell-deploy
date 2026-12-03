@@ -29,6 +29,7 @@ import (
 	"gameshell-deploy-gui/paths"
 	"gameshell-deploy-gui/platform"
 	"gameshell-deploy-gui/preflight"
+	"gameshell-deploy-gui/reaper"
 	"gameshell-deploy-gui/scriptrunner"
 	"gameshell-deploy-gui/secretcheck"
 	"gameshell-deploy-gui/secrets"
@@ -78,6 +79,10 @@ type Options struct {
 	// command exits and its supervisor starts it). Web only; nil means the UI
 	// offers no reload button.
 	Reload func()
+	// Reaper is the DigitalOcean reaper (package reaper). Web only: only the
+	// headless web server builds one, so the desktop app never reaps anything.
+	// Nil means no reaper, and the UI shows nothing.
+	Reaper *reaper.Reaper
 }
 
 // App is the bound backend. Its exported methods are the whole API surface.
@@ -591,6 +596,30 @@ func (a *App) ReloadSecrets() error {
 		a.opts.Reload()
 	}()
 	return nil
+}
+
+// GetReaperStatus reports the DigitalOcean reaper: its mode, when it last ran
+// and will next run, what the last pass found or deleted, and the newest log
+// entries. Enabled is false (and the UI draws nothing) on the desktop app and on
+// a web server built without a reaper.
+func (a *App) GetReaperStatus() reaper.Status {
+	if !a.opts.Web || a.opts.Reaper == nil {
+		return reaper.Status{}
+	}
+	return a.opts.Reaper.Status()
+}
+
+// RunReaperNow runs one reaper pass immediately, in the configured mode: in
+// report mode it only lists what it would delete. It waits for the pass to
+// finish and returns the new status.
+func (a *App) RunReaperNow() (reaper.Status, error) {
+	if !a.opts.Web || a.opts.Reaper == nil {
+		return reaper.Status{}, errWebDisabled("the reaper")
+	}
+	if err := a.opts.Reaper.RunNow(a.context()); err != nil {
+		return reaper.Status{}, err
+	}
+	return a.opts.Reaper.Status(), nil
 }
 
 // ConfiguredSecretChecks returns which of envNames (resolved extra env var

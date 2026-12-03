@@ -3,6 +3,7 @@ import { createAppControls } from "./appControls";
 import { createAppHeader } from "./appHeader";
 import { createPreflightPanel } from "./preflightPanel";
 import { createSecretsPanel } from "./secretsPanel";
+import { createReaperPanel } from "./reaperPanel";
 import { createAppPanel, refreshAllStatuses, statusesStale } from "./appPanel";
 import { createGameHeader } from "./gameHeader";
 import { createConfigForm } from "./configForm";
@@ -38,6 +39,7 @@ const header = createAppHeader([createSpendBadge(), themeSwitcher, openFolderBut
 
 const preflight = createPreflightPanel();
 const secretsPanel = createSecretsPanel();
+const reaperPanel = createReaperPanel();
 
 const layout = document.createElement("div");
 layout.className = "app-layout";
@@ -95,7 +97,7 @@ loadingSpinner.style.display = "none";
 tabs.el.style.display = "none";
 main.append(gameHeader.el, codeBanner.el, loadingSpinner, tabs.el);
 layout.append(sidebar.el, main);
-app.append(header, preflight.el, secretsPanel.el, layout);
+app.append(header, preflight.el, secretsPanel.el, reaperPanel.el, layout);
 
 // Uptimes are computed from timestamps, so they only need repainting, not
 // re-fetching, to keep counting up. Only the two places that show them are
