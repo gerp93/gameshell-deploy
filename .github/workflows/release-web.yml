@@ -17,7 +17,7 @@
 #                                             scripts the server drives, for installs that
 #                                             do not clone this repo
 #   gameshell-deploy_<version>_amd64.deb      the same binary and scripts as a Debian package for the
-#   gameshell-deploy_<version>_amd64.deb.sha256   Holocron (packaging/README.md) for the Holocron (packaging/README.md)
+#   gameshell-deploy_<version>_amd64.deb.sha256   Holocron (packaging/README.md)
 
 name: Release Web
 
