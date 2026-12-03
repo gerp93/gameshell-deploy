@@ -268,7 +268,9 @@ server (or from this computer) to DigitalOcean or to some other host.
   plain GET, no cookies or credentials) **and** that it allows being shown in a
   frame, then shows its page in the frame. The frame is as tight as still works:
   `sandbox="allow-scripts allow-same-origin"` (no forms, popups, modals or
-  navigating the app's page), no permissions but the clipboard (the log pane's
+  navigating the app's page; a frame without `allow-forms` never fires a form's
+  `submit` event, so the page's Config **Save** is a plain button, not a submit
+  button — keep it that way), no permissions but the clipboard (the log pane's
   Copy button), no referrer, and the app page's own Content-Security-Policy
   (`frame-src` the server's origin only) means a link inside it cannot take the
   frame anywhere else. The page is the deploy server's own and gets none of this
