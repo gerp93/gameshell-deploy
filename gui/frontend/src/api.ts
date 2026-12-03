@@ -349,6 +349,7 @@ export const getVersion = (): Promise<string> => Backend.GetVersion();
 export interface SecretsInfo {
   web: boolean;
   source: string;
+  path: string;
   canReload: boolean;
 }
 export const getSecretsInfo = (): Promise<SecretsInfo> => Backend.GetSecretsInfo() as Promise<SecretsInfo>;

@@ -8,7 +8,7 @@
 //     operator typed it themselves and it's about to be saved
 
 import { IS_WEB, type SecretCheckResult } from "./api";
-import { secretsSource, secretsSourceLoaded } from "./secretsSource";
+import { secretPlace, secretsSourceLoaded } from "./secretsSource";
 
 let nextRadioGroupID = 0;
 
@@ -107,9 +107,10 @@ export function createSecretField(
   if (IS_WEB) wrap.classList.add("secret-row");
   function paintWebStatus(isSet: boolean) {
     webStatus.className = `secret-status ${isSet ? "ok" : "fail"}`;
-    // The vault location is said once, in the Reload secrets row above; a Not set
-    // line says where to add it so it makes sense on its own.
-    webStatus.textContent = isSet ? "✓ Set" : `✗ Not set — add it in ${secretsSource()}, then Reload secrets`;
+    // Each line names the secret's exact place in the store, so it is clear where
+    // to edit it; the Reload secrets row above explains the rest.
+    const place = secretPlace(labelText.split(" ")[0]);
+    webStatus.textContent = isSet ? `✓ Set — ${place}` : `✗ Not set — add it at ${place}, then Reload secrets`;
   }
 
   const checkRow = document.createElement("div");

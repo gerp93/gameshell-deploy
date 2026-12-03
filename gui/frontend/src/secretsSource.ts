@@ -6,6 +6,7 @@
 import { IS_WEB, getSecretsInfo } from "./api";
 
 let source = "the server's environment";
+let path = "";
 
 // Resolves once the server has answered (or failed to, in which case the
 // default wording stays). Never rejects.
@@ -13,10 +14,17 @@ export const secretsSourceLoaded: Promise<void> = IS_WEB
   ? getSecretsInfo()
       .then((info) => {
         if (info.source) source = info.source;
+        path = info.path ?? "";
       })
       .catch(() => {})
   : Promise.resolve();
 
 export function secretsSource(): string {
   return source;
+}
+
+// Where one secret sits: "gameshell/prod/NAME" when the server says its path
+// prefix, otherwise the general source text.
+export function secretPlace(name: string): string {
+  return path ? `${path}/${name}` : source;
 }

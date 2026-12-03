@@ -47,6 +47,9 @@ const (
 	// ("Infisical vault: project gameshell, environment prod, path /"); the UI
 	// shows it so you know where to edit a secret. Not a secret itself.
 	envSecretsSource = "GAMESHELL_DEPLOY_SECRETS_SOURCE"
+	// envSecretsPath is the prefix of each secret's place in that store
+	// ("gameshell/prod"); the UI shows it as <prefix>/<NAME> beside every secret.
+	envSecretsPath = "GAMESHELL_DEPLOY_SECRETS_PATH"
 )
 
 // errReload is what run returns after a "Reload secrets" request. It is an
@@ -146,6 +149,7 @@ func run(args []string) error {
 		Web:           true,
 		OpsDir:        ops,
 		SecretsSource: os.Getenv(envSecretsSource),
+		SecretsPath:   os.Getenv(envSecretsPath),
 		Reaper:        rp,
 		Allowed:       appList,
 		Audit:         sink,

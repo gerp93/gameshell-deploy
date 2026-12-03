@@ -58,7 +58,8 @@ func TestSecretsInfo(t *testing.T) {
 	}
 	app.opts.SecretsSource = "Infisical vault: project gameshell, environment prod, path /"
 	app.opts.Reload = func() {}
-	if got := app.GetSecretsInfo(); got.Source != app.opts.SecretsSource || !got.CanReload {
+	app.opts.SecretsPath = " /gameshell/prod/ "
+	if got := app.GetSecretsInfo(); got.Source != app.opts.SecretsSource || !got.CanReload || got.Path != "gameshell/prod" {
 		t.Errorf("web app with a source and reload = %+v", got)
 	}
 	// The desktop app shows nothing extra.
