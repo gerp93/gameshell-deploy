@@ -729,6 +729,11 @@ if doctl compute droplet list --format=Name --no-header | grep -q "$DROPLET_NAME
 	exit 1
 fi
 
+# stdout is only the IP (--format=PublicIPv4 --no-header). doctl's progress
+# notices and errors go to stderr, so keep that in a separate file: folding it
+# into the IP (an earlier `2>&1`) left DROPLET_IP holding a notice, and every
+# later ssh failed with "hostname contains invalid characters".
+DROPLET_CREATE_ERR_PATH=$(mktemp)
 set +e
 DROPLET_IP=$(
 	doctl compute droplet create "$DROPLET_NAME" \
@@ -739,14 +744,17 @@ DROPLET_IP=$(
 		--user-data-file="$SETUP_SCRIPT_PATH" \
 		--format=PublicIPv4 \
 		--no-header \
-		--wait 2>&1
+		--wait 2>"$DROPLET_CREATE_ERR_PATH"
 )
 DROPLET_CREATE_STATUS=$?
 set -e
+DROPLET_CREATE_ERR=$(cat "$DROPLET_CREATE_ERR_PATH")
+rm -f "$DROPLET_CREATE_ERR_PATH"
 
 if [ "$DROPLET_CREATE_STATUS" -ne 0 ]; then
+	echo "$DROPLET_CREATE_ERR"
 	echo "$DROPLET_IP"
-	if echo "$DROPLET_IP" | grep -q "Size is not available in this region"; then
+	if echo "$DROPLET_CREATE_ERR$DROPLET_IP" | grep -q "Size is not available in this region"; then
 		echo "DROPLET_SIZE ($DROPLET_SIZE) is not available in region ($DROPLET_REGION)."
 		echo "Update DROPLET_REGION in games/$APP_NAME_ARG/deploy.conf to a region that supports this size and try again."
 		if ! command -v jq >/dev/null 2>&1; then
@@ -756,7 +764,10 @@ if [ "$DROPLET_CREATE_STATUS" -ne 0 ]; then
 	exit 1
 fi
 
-if [[ -z "$DROPLET_IP" ]]; then
+# Anything that is not a bare IPv4 address (empty, or stray text) is looked up
+# again from the droplet list rather than handed to ssh.
+DROPLET_IP=$(printf '%s' "$DROPLET_IP" | tr -d '[:space:]')
+if ! [[ "$DROPLET_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	sleep 10
 	DROPLET_IP=$(doctl compute droplet list --format=PublicIPv4,Name --no-header | grep "$DROPLET_NAME" | cut -d ' ' -f 1)
 	if [[ -z "$DROPLET_IP" ]]; then
