@@ -355,6 +355,42 @@ export const getSecretsInfo = (): Promise<SecretsInfo> => Backend.GetSecretsInfo
 // Restarts the web server so it reads its secrets again; rejects while a run is
 // in progress.
 export const reloadSecrets = (): Promise<void> => Backend.ReloadSecrets();
+// The DigitalOcean reaper (web server only; enabled is false on the desktop app
+// and the panel never renders there). Entries are the reaper's JSON log lines.
+export interface ReaperEntry {
+  time: string;
+  mode: string;
+  type: string;
+  name: string;
+  id: string;
+  age: string;
+  region: string;
+  outcome: string;
+  error?: string;
+  droplet?: string;
+}
+export interface ReaperPass {
+  time: string;
+  mode: string;
+  summary: string;
+  entries: ReaperEntry[];
+}
+export interface ReaperStatus {
+  enabled: boolean;
+  mode: string;
+  interval: string;
+  maxAge: string;
+  tokenPresent: boolean;
+  running: boolean;
+  lastRun: string;
+  nextRun: string;
+  lastPass: ReaperPass | null;
+  recent: ReaperEntry[];
+  warnings: string[];
+}
+export const getReaperStatus = (): Promise<ReaperStatus> => Backend.GetReaperStatus() as Promise<ReaperStatus>;
+// Runs one pass now, in the configured mode (report mode only lists).
+export const runReaperNow = (): Promise<ReaperStatus> => Backend.RunReaperNow() as Promise<ReaperStatus>;
 export const configuredSecretChecks =(opsDir: string, appName: string, envNames: string[]): Promise<string[]> =>
   Backend.ConfiguredSecretChecks(opsDir, appName, envNames);
 export const getOpsDir =(): Promise<string> => Backend.GetOpsDir();

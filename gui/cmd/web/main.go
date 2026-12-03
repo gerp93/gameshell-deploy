@@ -25,6 +25,7 @@ import (
 	"gameshell-deploy-gui/connection"
 	"gameshell-deploy-gui/frontend"
 	"gameshell-deploy-gui/paths"
+	"gameshell-deploy-gui/reaper"
 	"gameshell-deploy-gui/settings"
 	"gameshell-deploy-gui/web"
 )
@@ -127,12 +128,15 @@ func run(args []string) error {
 	}
 	hub := web.NewHub()
 	reload := make(chan struct{}, 1)
+	logger := log.New(os.Stderr, "", log.LstdFlags)
+	rp := newReaper(logger)
 	app := backend.New(backend.Options{
 		Version:       version,
 		Emit:          hub.Publish,
 		Web:           true,
 		OpsDir:        ops,
 		SecretsSource: os.Getenv(envSecretsSource),
+		Reaper:        rp,
 		Reload: func() {
 			select {
 			case reload <- struct{}{}:
@@ -140,7 +144,6 @@ func run(args []string) error {
 			}
 		},
 	})
-	logger := log.New(os.Stderr, "", log.LstdFlags)
 	var frameAncestors []string
 	if *desktopApp {
 		frameAncestors = connection.ShellOrigins
@@ -171,6 +174,9 @@ func run(args []string) error {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.Serve(ln) }()
+	reaperCtx, stopReaper := context.WithCancel(context.Background())
+	defer stopReaper()
+	go rp.Start(reaperCtx)
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -190,6 +196,30 @@ func run(args []string) error {
 		_ = httpSrv.Shutdown(ctx)
 		return errReload
 	}
+}
+
+// newReaper builds the DigitalOcean reaper from the environment. It only exists
+// here, in the headless server: the desktop app never constructs one. The mode
+// defaults to report (list what it would delete, delete nothing); see package
+// reaper for the settings and for what it can destroy.
+func newReaper(logger *log.Logger) *reaper.Reaper {
+	cfg, warnings := reaper.ConfigFromEnv(os.Getenv)
+	sink := &reaper.Sink{Logger: logger}
+	if dir, err := settings.Dir(); err != nil {
+		logger.Printf("reaper: no state folder, its log will not be kept in a file: %v", err)
+	} else {
+		sink.Dir = dir
+	}
+	return reaper.New(reaper.Options{
+		Config: cfg,
+		Cloud: &reaper.Doctl{Redact: func() []string {
+			return []string{os.Getenv(reaper.EnvToken)}
+		}},
+		Sink:      sink,
+		Logger:    logger,
+		LookupEnv: os.Getenv,
+		Warnings:  warnings,
+	})
 }
 
 func splitLogins(s string) []string {

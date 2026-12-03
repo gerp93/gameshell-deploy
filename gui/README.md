@@ -411,6 +411,9 @@ server needs, and only needs:
 | `GAMESHELL_DEPLOY_SECRETS_SOURCE` | no | Plain words saying where the secrets above live (e.g. `Infisical vault: project gameshell, environment prod, path /`), shown beside each secret so you know where to edit it. Not a secret. With it set, the page also gets a **Reload secrets** button: the secrets are read once at startup, so it makes the server exit non-zero (refused while a deploy/redeploy/teardown runs, and no new run can start from then on) for a supervisor with `Restart=on-failure` to start it again. |
 | `DIGITALOCEAN_ACCESS_TOKEN` | for DigitalOcean games | What `doctl` reads (the server runs `doctl` itself). |
 | `HOLOCRON_SSH_TARGET` | for home-server games | `user@host` the scripts ssh to. |
+| `GAMESHELL_DEPLOY_REAPER` | no | `off`, `report` or `delete`. **Default `report`.** See "The DigitalOcean reaper" below. |
+| `GAMESHELL_DEPLOY_REAPER_INTERVAL` | no | How often a pass runs. Default `15m`; anything under `5m` (or not a duration) is ignored with a warning and the default is used. |
+| `GAMESHELL_DEPLOY_REAPER_MAX_AGE` | no | A droplet older than this is reaped. Default `3h`; anything under `30m` (or not a duration) is ignored with a warning and the default is used. |
 
 Everything marked as a secret goes in the process environment, not in the
 unit file or `deploy.conf`. Start it as, for example,
@@ -449,6 +452,70 @@ WantedBy=multi-user.target
 Infisical authentication the box already uses to the `infisical run` line or the
 unit's environment; that is outside this app.)
 
+### The DigitalOcean reaper (web server only)
+
+> **WARNING: in `delete` mode this destroys data, on purpose.** It deletes
+> **every droplet in the DigitalOcean account older than the max age (3 hours),
+> whatever created it** (no tag or name filter), together with the volumes
+> attached to it and the reserved IPs assigned to it. A game deployed by
+> `create.sh` keeps its MariaDB **on the `<app>-database` droplet itself**, so
+> reaping that droplet **destroys the game's database**. The reaper takes **no
+> backup** (`delete.sh` makes the encrypted backups; the reaper is not
+> `delete.sh`). Only use `delete` if nothing in the account should live past that
+> age.
+
+The headless web server runs a background reaper for throwaway deployments.
+The desktop app never runs one. Settings (all environment variables, see the table above):
+
+| `GAMESHELL_DEPLOY_REAPER` | What it does |
+|---|---|
+| unset / `report` | **Default.** Each pass lists what it *would* delete and deletes nothing. |
+| `off` | No passes. |
+| `delete` | Really deletes. Never the default; switching to it is a deliberate change of the unit file, after you have read the report. An unknown value behaves as `report` and logs a warning. |
+
+**How a pass works.** The first pass runs about a minute after the server starts,
+then one every 15 minutes (never two at once; the page's **Run a pass now**
+button runs one on demand, in the configured mode). A pass:
+
+1. Lists all droplets, volumes and reserved IPs with `doctl ... --output json`
+   (which pages through the whole account), using `DIGITALOCEAN_ACCESS_TOKEN` from
+   the server's environment. The token is only read by `doctl` from the
+   environment: it is never in a command line, a log line, an error message or
+   the UI. With no token the pass is skipped with a log line. If any listing
+   fails, the pass is abandoned and nothing is deleted.
+2. Selects droplets whose age (now minus `created_at`) is **over** the max age. A
+   droplet whose `created_at` cannot be read is skipped.
+3. From that same listing, plans the volumes attached to a selected droplet and
+   the reserved IPs assigned to it. A volume or reserved IP that is not attached
+   or assigned to a selected droplet is **never touched**, however old; nor is a
+   volume that is also attached to a droplet that is not being reaped.
+4. If more than **10 droplets** match, it deletes **nothing** and logs the cap
+   loudly (report mode still lists them).
+5. In `delete` mode, per droplet: delete it, wait until it is gone from the
+   listing (up to 5 minutes), re-read the account, and only then delete its
+   still-detached volumes and release its reserved IPs. If the droplet will not
+   delete or does not disappear, its volumes and IPs are left alone. One failure
+   never stops the other droplets.
+
+App Platform apps, databases, domains, firewalls, snapshots and everything else
+are never touched. (Only IPv4 reserved IPs are handled.)
+
+**Log.** Every would-delete, deletion, failure and skip is one JSON line, written
+to the service log (prefixed `reaper:`) and appended to `reaper.log` in the state
+folder (`-home`, else next to `settings.json`), rotating at 1 MiB with two old files kept.
+Fields: `time`, `mode`, `type` (`droplet`, `volume`, `reserved_ip`, or `pass` for
+an event about the pass itself, such as a cap hit or a skipped pass), `name`
+(the IP for a reserved IP), `id`, `age`, `region`, `outcome` (`would-delete`,
+`deleted`, `failed`, `skipped`), `error` (if any, with any secret removed) and, for a volume or
+reserved IP, `droplet` (the droplet it belonged to). A volume's `age` is its own;
+a reserved IP's is its droplet's. The page shows a **DigitalOcean reaper** panel
+(web only, not rendered in the desktop app) with the mode, last and next run, the last
+pass's list and the newest log entries.
+
+**Suggested rollout:** leave it on the default for a few days, read the panel/log
+(`journalctl -u <unit>` or `reaper.log`) until the would-delete lists are only what you
+expect, then set `Environment=GAMESHELL_DEPLOY_REAPER=delete` in the unit and restart.
+
 **Installing it as an app.** The page ships a web app manifest and icons, so
 over https (which `tailscale serve` provides) the browser can install it with
 no service worker: Edge or Chrome, menu → "Install" / "Apps" → "Install this site
@@ -478,6 +545,10 @@ build time, `CheckForUpdate` will always report "up to date."
   deploy servers and active scope in `settings.json`, the reachability and
   framing check, and the start page's headers (wired to Wails in `connection.go`;
   see "Running on its own, or showing a deploy server's web UI" above).
+- `reaper/` — the DigitalOcean reaper (web server only; see "The DigitalOcean
+  reaper"): config from the environment, the planner, a `doctl` wrapper, the
+  JSON log and the pass loop, all behind a small `Cloud` interface so the tests
+  use a fake.
 - `paths/` — where `games/` lives (beside the scripts, or `-home`).
 - `holocron/` — finds the home server's ssh target and works out the
   environment the scripts need to reach it (Windows `ssh.exe` under WSL).

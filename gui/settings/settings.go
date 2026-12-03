@@ -66,6 +66,17 @@ func SetDir(dir string) {
 	dirOverride = dir
 }
 
+// Dir is the folder settings.json lives in: the SetDir override, else the
+// per-user config folder. Other per-install state that belongs next to it (the
+// web server's reaper log) goes here too.
+func Dir() (string, error) {
+	p, err := path()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(p), nil
+}
+
 func path() (string, error) {
 	dirMu.RLock()
 	overrideDir := dirOverride
