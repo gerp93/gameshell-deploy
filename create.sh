@@ -155,6 +155,16 @@ fi
 GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
 GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
+################################################################################
+# allowed apps
+#
+# Refuse any app not on the allowed-apps list before anything else happens (before
+# deploy.conf is sourced, which runs it as shell code). See templates/allowlist.sh.
+
+# shellcheck source=templates/allowlist.sh
+source "$OPS_DIR/templates/allowlist.sh"
+gsd_require_allowed_app "$APP_NAME_ARG"
+
 # Both --list-* flags are query-only: they print and exit without deploying,
 # so everything below that exists to protect a real deploy (the staleness
 # checks, secret validation) is skipped for them.
@@ -247,6 +257,7 @@ fi
 source "$CONFIG_PATH"
 
 : "${APP_NAME:?deploy.conf must set APP_NAME}"
+gsd_require_allowed_app "$APP_NAME"
 : "${ENV_VAR_PREFIX:?deploy.conf must set ENV_VAR_PREFIX}"
 : "${DB_NAME:?deploy.conf must set DB_NAME}"
 : "${HTTP_PORT:?deploy.conf must set HTTP_PORT}"

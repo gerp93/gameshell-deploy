@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"gameshell-deploy-gui/allowlist"
 	"gameshell-deploy-gui/backend"
 	"gameshell-deploy-gui/connection"
 	"gameshell-deploy-gui/frontend"
@@ -129,7 +130,16 @@ func run(args []string) error {
 	hub := web.NewHub()
 	reload := make(chan struct{}, 1)
 	logger := log.New(os.Stderr, "", log.LstdFlags)
-	rp := newReaper(logger)
+	// Which apps may be deployed: read once here, from the server's environment
+	// and the scripts folder, never from a request. A list that cannot be read
+	// refuses everything.
+	appList, err := allowlist.Load(ops, os.Getenv)
+	if err != nil {
+		logger.Printf("WARNING: %v: every app will be refused", err)
+	}
+	logger.Printf("allowed apps (%s): %s", appList.Source(), strings.Join(appList.Names(), ", "))
+	sink := newSink(logger)
+	rp := newReaper(logger, sink, appList, ops)
 	app := backend.New(backend.Options{
 		Version:       version,
 		Emit:          hub.Publish,
@@ -137,6 +147,8 @@ func run(args []string) error {
 		OpsDir:        ops,
 		SecretsSource: os.Getenv(envSecretsSource),
 		Reaper:        rp,
+		Allowed:       appList,
+		Audit:         sink,
 		Reload: func() {
 			select {
 			case reload <- struct{}{}:
@@ -198,27 +210,56 @@ func run(args []string) error {
 	}
 }
 
-// newReaper builds the DigitalOcean reaper from the environment. It only exists
-// here, in the headless server: the desktop app never constructs one. The mode
-// defaults to report (list what it would delete, delete nothing); see package
-// reaper for the settings and for what it can destroy.
-func newReaper(logger *log.Logger) *reaper.Reaper {
-	cfg, warnings := reaper.ConfigFromEnv(os.Getenv)
+// newSink is the append-only log the reaper and the refusals of the allowed-apps
+// list share: the process log, plus reaper.log in the state folder.
+func newSink(logger *log.Logger) *reaper.Sink {
 	sink := &reaper.Sink{Logger: logger}
 	if dir, err := settings.Dir(); err != nil {
 		logger.Printf("reaper: no state folder, its log will not be kept in a file: %v", err)
 	} else {
 		sink.Dir = dir
 	}
+	return sink
+}
+
+// Where the reaper's database backups are made from and copied to.
+const (
+	envReaperSSHKey  = "GAMESHELL_DEPLOY_REAPER_SSH_KEY"
+	envReaperCopyDir = "GAMESHELL_DEPLOY_REAPER_BACKUP_COPY_DIR"
+	envGPGPassphrase = "GPG_PASSPHRASE"
+)
+
+// newReaper builds the DigitalOcean reaper from the environment. It only exists
+// here, in the headless server: the desktop app never constructs one. The mode
+// defaults to report (list what it would delete, delete nothing); see package
+// reaper for the settings and for what it can destroy.
+func newReaper(logger *log.Logger, sink *reaper.Sink, allowed *allowlist.List, ops string) *reaper.Reaper {
+	cfg, warnings := reaper.ConfigFromEnv(os.Getenv)
+	redact := func() []string {
+		return []string{os.Getenv(reaper.EnvToken), os.Getenv(envGPGPassphrase)}
+	}
+	keyPath := os.Getenv(envReaperSSHKey)
+	if keyPath == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			keyPath = filepath.Join(home, ".ssh", "id_ed25519")
+		}
+	}
 	return reaper.New(reaper.Options{
-		Config: cfg,
-		Cloud: &reaper.Doctl{Redact: func() []string {
-			return []string{os.Getenv(reaper.EnvToken)}
-		}},
+		Config:    cfg,
+		Cloud:     &reaper.Doctl{Redact: redact},
 		Sink:      sink,
 		Logger:    logger,
 		LookupEnv: os.Getenv,
 		Warnings:  warnings,
+		Allowed:   allowed,
+		Backup: &reaper.SSHBackuper{
+			GamesDir:   paths.GamesDir(ops),
+			KeyPath:    keyPath,
+			CopyDir:    os.Getenv(envReaperCopyDir),
+			Passphrase: func() string { return os.Getenv(envGPGPassphrase) },
+			Runner:     reaper.ExecRunner{},
+			Redact:     redact,
+		},
 	})
 }
 

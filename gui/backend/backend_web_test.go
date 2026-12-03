@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"gameshell-deploy-gui/allowlist"
 	"gameshell-deploy-gui/deployconf"
 	"gameshell-deploy-gui/paths"
 	"gameshell-deploy-gui/secrets"
@@ -40,6 +41,7 @@ func webApp(t *testing.T, env map[string]string) (*App, string) {
 		Version: "v-test",
 		Web:     true,
 		OpsDir:  ops,
+		Allowed: allowlist.New("card-judge", "timeline-trivia", "track-timeline", "newgame", "g"),
 		LookupEnv: func(name string) string {
 			return env[name]
 		},
@@ -205,8 +207,8 @@ func TestWebRejectsUnsafeGameNames(t *testing.T) {
 		t.Errorf("ListGameStatuses accepted a bad name in the list")
 	}
 	for _, name := range []string{"card-judge", "timeline-trivia", "track_timeline", "g1", "v1.2"} {
-		if err := app.checkGame(name); err != nil {
-			t.Errorf("checkGame rejected %q: %v", name, err)
+		if err := validGameName(name); err != nil {
+			t.Errorf("validGameName rejected %q: %v", name, err)
 		}
 	}
 	// And nothing was created or removed outside games/.

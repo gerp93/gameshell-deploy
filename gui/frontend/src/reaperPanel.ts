@@ -25,6 +25,29 @@ function modeText(s: ReaperStatus): string {
   }
 }
 
+function refusalTable(entries: ReaperEntry[]): HTMLElement {
+  if (entries.length === 0) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "None.";
+    return p;
+  }
+  const table = document.createElement("table");
+  table.className = "reaper-table";
+  const head = table.createTHead().insertRow();
+  for (const h of ["Time", "Entry point", "Requested name", "Login"]) {
+    const th = document.createElement("th");
+    th.textContent = h;
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const e of entries) {
+    const tr = body.insertRow();
+    for (const text of [when(e.time), e.id, e.name, e.login ?? ""]) tr.insertCell().textContent = text;
+  }
+  return table;
+}
+
 function entryTable(entries: ReaperEntry[], empty: string): HTMLElement {
   if (entries.length === 0) {
     const p = document.createElement("p");
@@ -35,7 +58,7 @@ function entryTable(entries: ReaperEntry[], empty: string): HTMLElement {
   const table = document.createElement("table");
   table.className = "reaper-table";
   const head = table.createTHead().insertRow();
-  for (const h of ["Time", "Outcome", "Type", "Name", "ID", "Age", "Region", "Note"]) {
+  for (const h of ["Time", "Outcome", "Type", "App", "Name", "ID", "Age", "Region", "Note"]) {
     const th = document.createElement("th");
     th.textContent = h;
     head.append(th);
@@ -43,11 +66,13 @@ function entryTable(entries: ReaperEntry[], empty: string): HTMLElement {
   const body = table.createTBody();
   for (const e of entries) {
     const tr = body.insertRow();
-    const cells = [when(e.time), e.outcome, e.type, e.name, e.id, e.age, e.region, e.error ?? ""];
+    const note = [e.error, e.note].filter(Boolean).join(" · ");
+    const cells = [when(e.time), e.outcome, e.type, e.app ?? "", e.name, e.id, e.age, e.region, note];
     cells.forEach((text, i) => {
       const td = tr.insertCell();
       td.textContent = text;
-      if (i === 1) td.className = `reaper-outcome ${e.outcome.replace(/[^a-z]/g, "-")}`;
+      if (i === 1) td.className = `reaper-outcome ${e.outcome.replace(/[^a-z-]/g, "-")}`;
+      if (i === 3 && text === "unknown") td.className = "reaper-unknown";
     });
   }
   return table;
@@ -85,6 +110,20 @@ export function createReaperPanel(): { el: HTMLElement } {
       `Mode: ${modeText(s)} · every ${s.interval} · last run: ${when(s.lastRun)} · next run: ${s.mode === "off" ? "—" : when(s.nextRun)}` +
       (s.running ? " · running now" : "");
     body.append(facts);
+
+    if (s.backupFailures > 0) {
+      const p = document.createElement("p");
+      p.className = "secret-check-result fail reaper-backup-failed";
+      p.textContent =
+        `${s.backupFailures} droplet(s) were NOT deleted in the last pass because their database could not be backed up first. ` +
+        "They are tried again on every pass; see the entries marked backup-failed.";
+      body.append(p);
+    }
+
+    const allowed = document.createElement("p");
+    allowed.className = "hint";
+    allowed.textContent = `Apps that may be deployed: ${(s.allowedApps ?? []).join(", ") || "none"}. Any other droplet is listed as unknown (no backup is taken for it).`;
+    body.append(allowed);
 
     for (const w of s.warnings ?? []) {
       const p = document.createElement("p");
@@ -145,6 +184,10 @@ export function createReaperPanel(): { el: HTMLElement } {
     const h2 = document.createElement("h4");
     h2.textContent = "Recent log";
     body.append(h2, entryTable(s.recent ?? [], "The log is empty."));
+
+    const h3 = document.createElement("h4");
+    h3.textContent = "Refused requests (app not on the allowed list)";
+    body.append(h3, refusalTable(s.refusals ?? []));
   }
 
   async function refresh() {

@@ -27,6 +27,21 @@ set -e # exit on any command error
 
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# Refuse an app that is not on the allowed-apps list before anything else happens,
+# even the remote checks below (the arguments are only parsed further down, so the
+# app is picked out here the same way: the last non-option argument). The check
+# runs again on the parsed name and on deploy.conf's APP_NAME. See templates/allowlist.sh.
+# shellcheck source=templates/allowlist.sh
+source "$OPS_DIR/templates/allowlist.sh"
+ALLOW_EARLY_APP=""
+for arg in "$@"; do
+	case "$arg" in
+		-*) ;;
+		*) ALLOW_EARLY_APP="$arg" ;;
+	esac
+done
+[[ -z "$ALLOW_EARLY_APP" ]] || gsd_require_allowed_app "$ALLOW_EARLY_APP"
+
 ################################################################################
 # check for new commits on this checkout's remote (never pulls automatically)
 #
@@ -109,6 +124,14 @@ GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
 GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
 ################################################################################
+# allowed apps
+#
+# Refuse any app not on the allowed-apps list before anything else happens (before
+# deploy.conf is sourced, which runs it as shell code). See templates/allowlist.sh.
+
+gsd_require_allowed_app "$APP_NAME_ARG"
+
+################################################################################
 # load per-game config
 
 CONFIG_PATH="$GAME_CONFIG_DIR/deploy.conf"
@@ -127,6 +150,7 @@ fi
 source "$CONFIG_PATH"
 
 : "${APP_NAME:?deploy.conf must set APP_NAME}"
+gsd_require_allowed_app "$APP_NAME"
 : "${DB_NAME:?deploy.conf must set DB_NAME}"
 
 ################################################################################
