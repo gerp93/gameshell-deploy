@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -661,7 +662,7 @@ func TestLogLineFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &e); err != nil {
 		t.Fatal(err)
 	}
-	want := Entry{Time: testNow.Format(time.RFC3339), Mode: "report", Type: "droplet", Name: "game-database", ID: "1", Age: "4h00m", Region: "nyc3", Outcome: "would-delete"}
+	want := Entry{Time: testNow.Format(time.RFC3339), Mode: "report", Type: "droplet", Name: "game-database", ID: "1", Age: "4h00m", Region: "nyc3", Outcome: "would-delete", App: "unknown", Note: "no backup: unknown app"}
 	if e != want {
 		t.Errorf("entry = %+v, want %+v", e, want)
 	}
@@ -709,3 +710,5 @@ func TestSinkWithoutDir(t *testing.T) {
 		t.Error("no dir, no entries")
 	}
 }
+
+func logNew(w io.Writer) *log.Logger { return log.New(w, "", 0) }

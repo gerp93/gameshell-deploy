@@ -47,6 +47,16 @@ done
 GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
 GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
+################################################################################
+# allowed apps
+#
+# Refuse any app not on the allowed-apps list before anything else happens (before
+# deploy.conf is sourced, which runs it as shell code). See templates/allowlist.sh.
+
+# shellcheck source=templates/allowlist.sh
+source "$OPS_DIR/templates/allowlist.sh"
+gsd_require_allowed_app "$APP_NAME_ARG"
+
 CONFIG_PATH="$GAME_CONFIG_DIR/deploy.conf"
 if [ ! -f "$CONFIG_PATH" ]; then
 	echo "Config not found: $CONFIG_PATH"
@@ -54,6 +64,8 @@ if [ ! -f "$CONFIG_PATH" ]; then
 fi
 # shellcheck disable=SC1090
 source "$CONFIG_PATH"
+: "${APP_NAME:?deploy.conf must set APP_NAME}"
+gsd_require_allowed_app "$APP_NAME"
 
 if [[ "${TARGET:-digitalocean}" != "holocron" ]]; then
 	echo "$APP_NAME_ARG is not a holocron game (TARGET in $CONFIG_PATH). Funnel only applies to the home server."

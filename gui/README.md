@@ -415,6 +415,9 @@ server needs, and only needs:
 | `GAMESHELL_DEPLOY_REAPER_INTERVAL` | no | How often a pass runs. Default `15m`; anything under `5m` (or not a duration) is ignored with a warning and the default is used. |
 | `GAMESHELL_DEPLOY_REAPER_MAX_AGE` | no | A droplet older than this is reaped. Default `3h`; anything under `30m` (or not a duration) is ignored with a warning and the default is used. |
 
+| `GAMESHELL_DEPLOY_ALLOWED_APPS` | no | Replaces the allowed-apps list (`templates/allowed-apps`: `card-judge`, `timeline-trivia`, `track-timeline`), comma or space separated. See "Allowed apps". |
+| `GAMESHELL_DEPLOY_REAPER_SSH_KEY`, `GAMESHELL_DEPLOY_REAPER_BACKUP_COPY_DIR` | no | Where the reaper ssh's from and an optional second place for its database backups. See "Database backups before deletion". |
+
 Everything marked as a secret goes in the process environment, not in the
 unit file or `deploy.conf`. Start it as, for example,
 `infisical run <your usual flags> -- /opt/gameshell-deploy/gameshell-deploy-web`,
@@ -452,24 +455,60 @@ WantedBy=multi-user.target
 Infisical authentication the box already uses to the `infisical run` line or the
 unit's environment; that is outside this app.)
 
+### Allowed apps (which apps may be deployed)
+
+Only the apps on an **allowed-apps list** can be deployed, redeployed, torn down
+or put on Funnel. The shipped list is [`templates/allowed-apps`](../templates/allowed-apps):
+`card-judge`, `timeline-trivia` and `track-timeline`. It is the one place the
+list lives (the scripts hold no app names), and it is enforced in two layers that
+read the same list:
+
+- **The scripts** (`create.sh`, `redeploy.sh`, `delete.sh`, `funnel.sh`, through
+  `templates/allowlist.sh`) refuse any other `APP_NAME` before they do anything
+  (before even the git checks, and before `games/<name>/deploy.conf` is sourced,
+  which runs it as shell code), and again for the `APP_NAME` inside `deploy.conf`.
+  So running them by hand, or from another caller, is covered too.
+- **The Go backend** (package `allowlist`) refuses the same names at every entry
+  point that starts a script, on the desktop app and the web server alike. In the
+  web server it also refuses them anywhere a game name becomes a path or a script
+  argument (reading or writing `deploy.conf`, rename, delete, status, backups, ...), and
+  the sidebar lists only the allowed folders.
+
+Names must match exactly: lowercase letters, digits and dashes. Case, spaces, path
+pieces (`../x`, `a/b`), and anything else odd are refused. A missing, empty or
+unreadable list refuses everything.
+
+The operator can replace the list without editing the file by setting
+`GAMESHELL_DEPLOY_ALLOWED_APPS` (comma or space separated) in the process
+environment, for example in the systemd unit; it applies to the web server and to
+the scripts it starts. The list never comes from a browser request. The web
+server reads it once at startup, so restart it after changing either.
+
+**Refusals are logged.** Every refused request is one JSON line with the time, the
+entry point (`RunCreate`, `DeleteGame`, ...), the requested name (made printable and
+cut to 80 characters) and the Tailscale login that asked, written to the service log
+and to the reaper's `reaper.log`, and listed under "Refused requests" in the web
+panel. Never a request body or a secret. Refusals by a script run by hand are
+printed to that script's stderr only.
+
 ### The DigitalOcean reaper (web server only)
 
 > **WARNING: in `delete` mode this destroys data, on purpose.** It deletes
 > **every droplet in the DigitalOcean account older than the max age (3 hours),
 > whatever created it** (no tag or name filter), together with the volumes
 > attached to it and the reserved IPs assigned to it. A game deployed by
-> `create.sh` keeps its MariaDB **on the `<app>-database` droplet itself**, so
-> reaping that droplet **destroys the game's database**. The reaper takes **no
-> backup** (`delete.sh` makes the encrypted backups; the reaper is not
-> `delete.sh`). Only use `delete` if nothing in the account should live past that
-> age.
+> `create.sh` keeps its MariaDB **on the `<app>-database` droplet itself**. For an
+> allowed app's database droplet the reaper takes an encrypted backup first and
+> **keeps the droplet if that backup fails** (see below); for any other droplet
+> (shown as `unknown`) **there is no backup**, and it is destroyed with whatever
+> is on it. Only use `delete` if nothing in the account should live past that age.
 
 The headless web server runs a background reaper for throwaway deployments.
 The desktop app never runs one. Settings (all environment variables, see the table above):
 
 | `GAMESHELL_DEPLOY_REAPER` | What it does |
 |---|---|
-| unset / `report` | **Default.** Each pass lists what it *would* delete and deletes nothing. |
+| unset / `report` | **Default.** Each pass lists what it *would* delete and deletes nothing. It takes no backups and does not touch any droplet. |
 | `off` | No passes. |
 | `delete` | Really deletes. Never the default; switching to it is a deliberate change of the unit file, after you have read the report. An unknown value behaves as `report` and logs a warning. |
 
@@ -485,36 +524,89 @@ button runs one on demand, in the configured mode). A pass:
    fails, the pass is abandoned and nothing is deleted.
 2. Selects droplets whose age (now minus `created_at`) is **over** the max age. A
    droplet whose `created_at` cannot be read is skipped.
-3. From that same listing, plans the volumes attached to a selected droplet and
+3. Names the app of each: `create.sh` calls the database droplet `<app>-database`
+   and sets nothing else that identifies it (no tags), so a droplet named exactly
+   `<app>-database` with `<app>` on the allowed-apps list belongs to that app, and
+   everything else is **`unknown`**. Unknown droplets are still listed as
+   would-delete (everything over the max age goes), but flagged, with the note
+   "no backup: unknown app".
+4. From that same listing, plans the volumes attached to a selected droplet and
    the reserved IPs assigned to it. A volume or reserved IP that is not attached
    or assigned to a selected droplet is **never touched**, however old; nor is a
    volume that is also attached to a droplet that is not being reaped.
-4. If more than **10 droplets** match, it deletes **nothing** and logs the cap
+5. If more than **10 droplets** match, it deletes **nothing** and logs the cap
    loudly (report mode still lists them).
-5. In `delete` mode, per droplet: delete it, wait until it is gone from the
-   listing (up to 5 minutes), re-read the account, and only then delete its
-   still-detached volumes and release its reserved IPs. If the droplet will not
+6. In `delete` mode, per droplet: for an allowed app's database droplet, **back up
+   the database first** (below); then delete the droplet, wait until it is gone
+   from the listing (up to 5 minutes), re-read the account, and only then delete
+   its still-detached volumes and release its reserved IPs. If the droplet will not
    delete or does not disappear, its volumes and IPs are left alone. One failure
    never stops the other droplets.
 
 App Platform apps, databases, domains, firewalls, snapshots and everything else
 are never touched. (Only IPv4 reserved IPs are handled.)
 
-**Log.** Every would-delete, deletion, failure and skip is one JSON line, written
+**Database backups before deletion.** The database is MariaDB on the droplet. The
+reaper takes the same dump `delete.sh` does (`mariadb-dump --order-by-primary DB`
+over ssh as root, `DEFINER` clauses stripped by the same `sed`), with `DB_NAME` from
+`games/<app>/deploy.conf`, and applies `delete.sh`'s checks: the dump is not empty,
+the file was written in the last minute, it is at least 1 KiB, and it ends with
+MariaDB's `-- Dump completed on ` trailer. It is encrypted the way `delete.sh` does
+(symmetric `gpg -c`, passphrase from `GPG_PASSPHRASE` on file descriptor 3, never
+argv or a file) and stored as `games/<app>/backups/<time>_backup_<app>.sql.gpg` in
+the state folder, where `create.sh` restores from. Differences from `delete.sh`,
+all to keep a database off the disk in the clear: the dump is streamed straight into gpg (no
+plaintext file here, and no `/root/backup.sql` and `scp`), and the encrypted file is
+decrypted again and compared with the dump before it is trusted. If anything fails
+(no `GPG_PASSPHRASE`, no key, ssh, dump, a check, gpg, the copy), the droplet **and its volumes and IPs are
+left alone**, the entry is `backup-failed`, the panel flags it in red and it is
+tried again on every later pass. Where each backup went (paths and size, never contents)
+is logged as a `backup` entry. `delete.sh` checks and the content of a dump are
+never printed. Note an empty database whose dump is under 1 KiB counts as "too
+small" and keeps its droplet: tear that one down by hand.
+
+| Setting | Meaning |
+|---|---|
+| `GPG_PASSPHRASE` | Required for backups (the same secret the deploys use). |
+| `GAMESHELL_DEPLOY_REAPER_SSH_KEY` | The ssh key authorized on the droplets. Default `$HOME/.ssh/id_ed25519` (the service user's). It must be a key attached to the droplet at creation. |
+| `GAMESHELL_DEPLOY_REAPER_BACKUP_COPY_DIR` | Optional. A second place for each backup (`<dir>/<app>/<file>`), checked by size. A failed copy counts as a failed backup. The service must be able to write there (see the note on `ReadWritePaths` below). |
+
+**Offsite copy.** On the Holocron the backups land in the state folder
+(`/var/lib/holocron-gameshell-deploy/games/<app>/backups/`). The nightly IDrive run
+(04:30) backs up only what is in its backup set, and that set is held encrypted by
+IDrive's own menu, so it cannot be read from a file; what the successful runs of
+2 December 2026 and the two before actually uploaded included
+`/srv/bulk/housed-backups`, `/srv/bulk/infisical-backups`, `/etc/housed` and the
+Immich folders, and nothing from the gameshell-deploy state folder. The service
+user cannot write to any of those folders (they belong to other users, or to
+root with mode 0700). So, by default, the backups are **in the state folder only**,
+not offsite. To cover them without widening the sandbox, add
+`/var/lib/holocron-gameshell-deploy/games` to the IDrive backup set (menu 1,
+"Edit backup set"; IDrive runs as root, which can read the state folder). Only the owner can
+do that, as it is a menu behind the IDrive sign-in. Alternatively, set
+`GAMESHELL_DEPLOY_REAPER_BACKUP_COPY_DIR` to a folder the IDrive set already
+covers *and* add that folder to the unit's `ReadWritePaths=` (and make it writable
+by the service user): a deliberate one-line change to the unit, not made here.
+
+**Log.** Every would-delete, deletion, failure, skip and backup is one JSON line, written
 to the service log (prefixed `reaper:`) and appended to `reaper.log` in the state
 folder (`-home`, else next to `settings.json`), rotating at 1 MiB with two old files kept.
-Fields: `time`, `mode`, `type` (`droplet`, `volume`, `reserved_ip`, or `pass` for
+Fields: `time`, `mode`, `type` (`droplet`, `volume`, `reserved_ip`, `backup`, `refusal`, or `pass` for
 an event about the pass itself, such as a cap hit or a skipped pass), `name`
-(the IP for a reserved IP), `id`, `age`, `region`, `outcome` (`would-delete`,
-`deleted`, `failed`, `skipped`), `error` (if any, with any secret removed) and, for a volume or
+(the IP for a reserved IP), `id`, `age`, `region`, `app` (the allowed app or `unknown`),
+`outcome` (`would-delete`, `deleted`, `failed`, `skipped`, `backed-up`, `backup-failed`,
+`refused`), `error` (if any, with any secret removed), `note` (for example where a backup
+went, or "no backup: unknown app"; in report mode, where a backup *would* go) and, for a volume or
 reserved IP, `droplet` (the droplet it belonged to). A volume's `age` is its own;
 a reserved IP's is its droplet's. The page shows a **DigitalOcean reaper** panel
-(web only, not rendered in the desktop app) with the mode, last and next run, the last
-pass's list and the newest log entries.
+(web only, not rendered in the desktop app) with the mode, last and next run, the apps
+allowed, the last pass's list with an `app` column (`unknown` in red), a banner when a backup failed,
+the newest log entries and the refused requests.
 
 **Suggested rollout:** leave it on the default for a few days, read the panel/log
 (`journalctl -u <unit>` or `reaper.log`) until the would-delete lists are only what you
-expect, then set `Environment=GAMESHELL_DEPLOY_REAPER=delete` in the unit and restart.
+expect and the notes say a backup would be taken (not that it would fail), then set
+`Environment=GAMESHELL_DEPLOY_REAPER=delete` in the unit and restart.
 
 **Installing it as an app.** The page ships a web app manifest and icons, so
 over https (which `tailscale serve` provides) the browser can install it with

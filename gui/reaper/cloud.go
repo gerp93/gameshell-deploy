@@ -182,13 +182,26 @@ func parseDroplets(out []byte) ([]Droplet, error) {
 		Name      string      `json:"name"`
 		CreatedAt string      `json:"created_at"`
 		Region    region      `json:"region"`
+		Networks  struct {
+			V4 []struct {
+				IPAddress string `json:"ip_address"`
+				Type      string `json:"type"`
+			} `json:"v4"`
+		} `json:"networks"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, errors.New("could not read doctl droplet list output")
 	}
 	droplets := make([]Droplet, 0, len(raw))
 	for _, d := range raw {
-		droplets = append(droplets, Droplet{ID: d.ID.String(), Name: d.Name, Region: d.Region.Slug, CreatedAt: d.CreatedAt})
+		dr := Droplet{ID: d.ID.String(), Name: d.Name, Region: d.Region.Slug, CreatedAt: d.CreatedAt}
+		for _, n := range d.Networks.V4 {
+			if n.Type == "public" {
+				dr.PublicIPv4 = n.IPAddress
+				break
+			}
+		}
+		droplets = append(droplets, dr)
 	}
 	return droplets, nil
 }

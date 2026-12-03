@@ -1,0 +1,13 @@
+# The apps this gameshell-deploy may deploy, redeploy, tear down or publish: one
+# APP_NAME per line (the games/<name> folder and deploy.conf's APP_NAME), "#"
+# starts a comment. create.sh, redeploy.sh, delete.sh and funnel.sh refuse any
+# other name before doing anything, and so does the web server (gui/allowlist).
+# This is the only place the list lives; no script or Go code hardcodes a name.
+#
+# The server's operator can replace it without editing this file by setting
+# GAMESHELL_DEPLOY_ALLOWED_APPS in the process environment (comma or space
+# separated), for example in the systemd unit. It is never read from a browser
+# request. A missing or empty list means every app is refused.
+card-judge
+timeline-trivia
+track-timeline

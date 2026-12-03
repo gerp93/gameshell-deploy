@@ -5,9 +5,27 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+
+	"gameshell-deploy-gui/allowlist"
 )
+
+// UnknownApp labels a droplet that is not the database droplet of an allowed app.
+const UnknownApp = "unknown"
+
+// AppOf names the allowed app a droplet belongs to: create.sh names the database
+// droplet "<app>-database" and sets nothing else that identifies it (no tags), so
+// that is all there is to go on. Anything else, including a name for an app that
+// is not on the list, is UnknownApp.
+func AppOf(dropletName string, allowed *allowlist.List) string {
+	if app, ok := strings.CutSuffix(dropletName, "-database"); ok && allowed.Allows(app) {
+		return app
+	}
+	return UnknownApp
+}
 
 // ErrBusy is returned when a pass is already running.
 var ErrBusy = errors.New("a reaper pass is already running")
@@ -26,6 +44,12 @@ type Options struct {
 	LookupEnv func(string) string
 	// Warnings are config fallbacks to put in the status and the log.
 	Warnings []string
+	// Allowed is the allowed-apps list, used to name the app each droplet belongs
+	// to. A nil list makes every droplet "unknown".
+	Allowed *allowlist.List
+	// Backup takes the database backup that must exist before an allowed app's
+	// database droplet is deleted. Nil means such droplets are never deleted.
+	Backup Backuper
 
 	// Now, StartDelay, PollEvery and GoneTimeout exist for tests; zero values
 	// mean time.Now, 1 minute, 5 seconds and 5 minutes.
@@ -91,6 +115,13 @@ type Status struct {
 	LastPass     *PassResult `json:"lastPass"`
 	Recent       []Entry     `json:"recent"`
 	Warnings     []string    `json:"warnings"`
+	// Refusals are the newest requests the allowed-apps list turned away.
+	Refusals []Entry `json:"refusals"`
+	// AllowedApps is the list in force.
+	AllowedApps []string `json:"allowedApps"`
+	// BackupFailures is how many droplets the last pass kept because their
+	// database could not be backed up.
+	BackupFailures int `json:"backupFailures"`
 }
 
 const recentEntries = 30
@@ -115,9 +146,21 @@ func (r *Reaper) Status() Status {
 		st.NextRun = r.next.UTC().Format(time.RFC3339)
 	}
 	r.mu.Unlock()
-	st.Recent = r.opts.Sink.Recent(recentEntries)
+	st.Recent = r.opts.Sink.RecentWhere(recentEntries, func(e Entry) bool { return !IsRefusal(e) })
+	st.Refusals = r.opts.Sink.RecentWhere(recentEntries, IsRefusal)
 	if st.Recent == nil {
 		st.Recent = []Entry{}
+	}
+	if st.Refusals == nil {
+		st.Refusals = []Entry{}
+	}
+	st.AllowedApps = r.opts.Allowed.Names()
+	if st.LastPass != nil {
+		for _, e := range st.LastPass.Entries {
+			if e.Outcome == OutcomeBackupFailed {
+				st.BackupFailures++
+			}
+		}
 	}
 	return st
 }
@@ -204,6 +247,8 @@ func (p *pass) record(it Item, outcome, errText string) {
 		Outcome: outcome,
 		Error:   Sanitize(errText, p.r.secrets()),
 		Droplet: it.DropletID,
+		App:     it.App,
+		Note:    Sanitize(it.Note, p.r.secrets()),
 	}
 	p.entries = append(p.entries, e)
 	p.r.opts.Sink.Write(e)
@@ -267,6 +312,13 @@ func (p *pass) run(ctx context.Context) string {
 	for _, s := range plan.Skipped {
 		p.record(s.Item, OutcomeSkipped, s.Reason)
 	}
+	byID := map[string]Droplet{}
+	for _, d := range droplets {
+		byID[d.ID] = d
+	}
+	for i := range plan.Droplets {
+		p.label(&plan.Droplets[i], byID[plan.Droplets[i].Droplet.ID])
+	}
 	if len(plan.Droplets) == 0 {
 		return fmt.Sprintf("nothing older than %s (%d droplets checked)", r.opts.Config.MaxAge, len(droplets))
 	}
@@ -301,6 +353,39 @@ func (p *pass) run(ctx context.Context) string {
 	return fmt.Sprintf("deleted %d of %d droplets", deleted, len(plan.Droplets))
 }
 
+// label names the app each item of dp belongs to and, for an allowed app's
+// database droplet, adds what the backup step would do (report mode) or says
+// that none is taken (unknown app).
+func (p *pass) label(dp *DropletPlan, d Droplet) {
+	app := AppOf(dp.Droplet.Name, p.r.opts.Allowed)
+	dp.Listing = d
+	dp.Droplet.App = app
+	for i := range dp.Volumes {
+		dp.Volumes[i].App = app
+	}
+	for i := range dp.IPs {
+		dp.IPs[i].App = app
+	}
+	if app == UnknownApp {
+		dp.Droplet.Note = "no backup: unknown app"
+		return
+	}
+	if p.mode == ModeDelete {
+		return
+	}
+	switch {
+	case p.r.opts.Backup == nil:
+		dp.Droplet.Note = "backup would FAIL (no backup is configured), so this droplet would be skipped"
+	default:
+		where, err := p.r.opts.Backup.Check(app)
+		if err != nil {
+			dp.Droplet.Note = "backup would FAIL (" + err.Error() + "), so this droplet would be skipped; target " + where
+		} else {
+			dp.Droplet.Note = "a database backup would be taken first, to " + where
+		}
+	}
+}
+
 func (p *pass) abort(what string, err error) string {
 	msg := fmt.Sprintf("aborted, nothing deleted: %s failed: %s", what, Sanitize(err.Error(), p.r.secrets()))
 	p.event(OutcomeFailed, msg)
@@ -333,6 +418,9 @@ func (p *pass) children(dp DropletPlan, outcome, reason string) {
 // Nothing hanging off a droplet is touched unless the droplet is confirmed gone.
 func (p *pass) reap(ctx context.Context, dp DropletPlan) bool {
 	cloud := p.r.opts.Cloud
+	if !p.backUp(ctx, dp) {
+		return false
+	}
 	if err := cloud.DeleteDroplet(ctx, dp.Droplet.ID); err != nil {
 		p.record(dp.Droplet, OutcomeFailed, err.Error())
 		p.children(dp, OutcomeSkipped, "its droplet was not deleted")
@@ -407,6 +495,38 @@ func (p *pass) reap(ctx context.Context, dp DropletPlan) bool {
 			}
 		}
 	}
+	return true
+}
+
+// backUp takes the database backup an allowed app's droplet needs before it is
+// deleted, and reports whether deleting may go ahead. Droplets of unknown apps
+// have no database to back up. When the backup fails, the droplet and everything
+// attached to it are left alone and the failure is logged as backup-failed; the
+// next pass tries again.
+func (p *pass) backUp(ctx context.Context, dp DropletPlan) bool {
+	if dp.Droplet.App == UnknownApp {
+		return true
+	}
+	fail := func(reason string) bool {
+		msg := "NOT DELETED: " + reason
+		p.record(dp.Droplet, OutcomeBackupFailed, msg)
+		p.r.logf("WARNING: backup of %s (%s) failed, droplet left in place: %s", dp.Droplet.Name, dp.Droplet.ID, Sanitize(reason, p.r.secrets()))
+		p.children(dp, OutcomeSkipped, "its droplet was not deleted (backup failed)")
+		return false
+	}
+	if p.r.opts.Backup == nil {
+		return fail("no backup is configured")
+	}
+	res, err := p.r.opts.Backup.Backup(ctx, dp.Droplet.App, dp.Listing)
+	if err != nil {
+		return fail(err.Error())
+	}
+	it := dp.Droplet
+	it.Type = TypeBackup
+	it.Name = filepath.Base(res.Paths[0])
+	it.Note = fmt.Sprintf("%s (%d bytes encrypted, %d bytes of SQL)", strings.Join(res.Paths, " and "), res.Bytes, res.DumpBytes)
+	it.DropletID = dp.Droplet.ID
+	p.record(it, OutcomeBackedUp, "")
 	return true
 }
 

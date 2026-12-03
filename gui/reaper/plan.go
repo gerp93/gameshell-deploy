@@ -9,10 +9,11 @@ import (
 // reaper cares about. CreatedAt stays a string until Plan parses it, so a value
 // that cannot be parsed skips that one resource instead of failing the pass.
 type Droplet struct {
-	ID        string
-	Name      string
-	Region    string
-	CreatedAt string
+	ID         string
+	Name       string
+	Region     string
+	CreatedAt  string
+	PublicIPv4 string
 }
 
 type Volume struct {
@@ -47,6 +48,8 @@ type Item struct {
 	Region    string
 	Age       time.Duration
 	DropletID string // the reaped droplet it belongs to (volumes and IPs)
+	App       string // the allowed app it belongs to, or "unknown"
+	Note      string
 }
 
 // Skipped is a resource the plan refused to touch, with the reason.
@@ -59,6 +62,9 @@ type Skipped struct {
 // deleted only after the droplet is gone.
 type DropletPlan struct {
 	Droplet Item
+	// Listing is the droplet as the account listing returned it (its address,
+	// for the backup step).
+	Listing Droplet
 	Volumes []Item
 	IPs     []Item
 }

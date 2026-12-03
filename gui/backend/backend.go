@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/gerp93/KVG_Standards/packages/go/kvgupdate"
 
+	"gameshell-deploy-gui/allowlist"
 	"gameshell-deploy-gui/deployconf"
 	"gameshell-deploy-gui/holocron"
 	"gameshell-deploy-gui/paths"
@@ -83,11 +85,21 @@ type Options struct {
 	// headless web server builds one, so the desktop app never reaps anything.
 	// Nil means no reaper, and the UI shows nothing.
 	Reaper *reaper.Reaper
+	// Allowed is the allowed-apps list (package allowlist). Nil means it is read
+	// from the ops directory (and the environment) on each use, which is what the
+	// desktop app does since it only learns its ops directory when asked.
+	Allowed *allowlist.List
+	// Audit receives a line for every request the allowed-apps list refuses
+	// (the web server passes the reaper's log). Nil logs nothing.
+	Audit *reaper.Sink
 }
 
 // App is the bound backend. Its exported methods are the whole API surface.
 type App struct {
 	opts Options
+	// login is who asked, for the one request this copy of the App serves (see
+	// ForLogin); empty on the desktop app.
+	login string
 	// drain is scriptrunner.Drain; a field so tests don't flip the process-wide flag.
 	drain func() bool
 }
@@ -101,6 +113,15 @@ func New(opts Options) *App {
 		opts.LookupEnv = platform.LookupEnv
 	}
 	return &App{opts: opts, drain: scriptrunner.Drain}
+}
+
+// ForLogin returns a copy of the App that knows who is asking, so a refusal can
+// name them. The web server calls it for each request with the login that
+// `tailscale serve` set; it is not part of the API the browser can call.
+func (a *App) ForLogin(login string) any {
+	c := *a
+	c.login = login
+	return &c
 }
 
 func (a *App) context() context.Context {
@@ -132,13 +153,87 @@ func (a *App) pin(opsDir string) string {
 
 // checkGame rejects unusable game names in web mode. A no-op on desktop, where
 // the operator is the one typing into their own checkout.
+//
+// In web mode it also enforces the allowed-apps list: a game name becomes a path
+// and a script argument, so a name that is not on the list goes no further. That
+// is the web server's own line of defence; the scripts check the same list too.
 func (a *App) checkGame(names ...string) error {
 	if !a.opts.Web {
 		return nil
 	}
 	for _, name := range names {
-		if !gameNamePattern.MatchString(name) || strings.Contains(name, "..") {
-			return fmt.Errorf("invalid game name: %q", name)
+		if err := validGameName(name); err != nil {
+			a.audit(name, "not a valid game name")
+			return err
+		}
+	}
+	return a.enforceAllowed(names)
+}
+
+// validGameName is the shape check on a name that becomes a path segment.
+func validGameName(name string) error {
+	if !gameNamePattern.MatchString(name) || strings.Contains(name, "..") {
+		return fmt.Errorf("invalid game name: %q", name)
+	}
+	return nil
+}
+
+// checkApp is checkGame for the entry points that start one of the scripts. It
+// enforces the allowed-apps list on the desktop app as well (where checkGame
+// leaves the operator's own checkout alone), so both front ends refuse the same
+// apps the scripts would.
+func (a *App) checkApp(names ...string) error {
+	if a.opts.Web {
+		return a.checkGame(names...)
+	}
+	return a.enforceAllowed(names)
+}
+
+// allowList is the list in force: the one the server loaded at startup, else
+// whatever the ops directory and the environment say now. A list that cannot be
+// read is empty, so everything is refused.
+func (a *App) allowList() *allowlist.List {
+	if a.opts.Allowed != nil {
+		return a.opts.Allowed
+	}
+	l, _ := allowlist.Load(a.opts.OpsDir, a.opts.LookupEnv)
+	return l
+}
+
+// entryPoint names the exported App method that called into the check, for the
+// refusal log ("RunCreate", "DeleteGame", ...).
+func entryPoint() string {
+	pcs := make([]uintptr, 12)
+	n := runtime.Callers(2, pcs)
+	frames := runtime.CallersFrames(pcs[:n])
+	for {
+		f, more := frames.Next()
+		if m := appMethod.FindStringSubmatch(f.Function); m != nil {
+			return m[1]
+		}
+		if !more {
+			return "unknown"
+		}
+	}
+}
+
+var appMethod = regexp.MustCompile(`\(\*App\)\.([A-Z]\w*)`)
+
+// audit writes one refusal line (time, entry point, requested name, login) to
+// the process log and the reaper's log file. Never a request body or a secret.
+func (a *App) audit(name, reason string) {
+	if a.opts.Audit != nil {
+		a.opts.Audit.Refusal(time.Now(), entryPoint(), name, a.login, reason)
+	}
+}
+
+// enforceAllowed refuses (and logs) the first name that is not on the list.
+func (a *App) enforceAllowed(names []string) error {
+	list := a.allowList()
+	for _, name := range names {
+		if err := list.Check(name); err != nil {
+			a.audit(name, "not on the allowed-apps list")
+			return err
 		}
 	}
 	return nil
@@ -233,8 +328,12 @@ func (a *App) ListGames(opsDir string) ([]string, error) {
 		return nil, err
 	}
 	names := []string{}
+	var list *allowlist.List
+	if a.opts.Web {
+		list = a.allowList() // other folders stay on disk but the web UI never offers them
+	}
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() && (list == nil || list.Allows(e.Name())) {
 			names = append(names, e.Name())
 		}
 	}
@@ -728,7 +827,7 @@ func (a *App) ListSSHKeys(opsDir string) ([]string, error) {
 // with a 422 at create time. region is optional — empty uses deploy.conf's
 // DROPLET_REGION, anything else checks that region instead.
 func (a *App) ListAvailableTiers(opsDir, appName, region string) ([]scriptrunner.TierOption, error) {
-	if err := a.checkGame(appName); err != nil {
+	if err := a.checkApp(appName); err != nil {
 		return nil, err
 	}
 	return scriptrunner.ListAvailableTiers(a.pin(opsDir), appName, region)
@@ -737,7 +836,7 @@ func (a *App) ListAvailableTiers(opsDir, appName, region string) ([]scriptrunner
 // ListAvailableRegions returns the regions offering at least one price tier,
 // for the deploy panel's region override dropdown.
 func (a *App) ListAvailableRegions(opsDir, appName string) ([]scriptrunner.RegionOption, error) {
-	if err := a.checkGame(appName); err != nil {
+	if err := a.checkApp(appName); err != nil {
 		return nil, err
 	}
 	return scriptrunner.ListAvailableRegions(a.pin(opsDir), appName)
@@ -855,6 +954,9 @@ func (a *App) CheckGameStatus(opsDir, game string) (scriptrunner.StatusResult, e
 // first. Returns the script's output.
 func (a *App) RunFunnel(opsDir, game, action string) (string, error) {
 	opsDir = a.pin(opsDir)
+	if err := a.checkApp(game); err != nil {
+		return "", err
+	}
 	if a.opts.Web && action != "on" && action != "off" && action != "status" {
 		return "", fmt.Errorf("unknown funnel action %q", action)
 	}
@@ -982,12 +1084,12 @@ func (a *App) webExtraEnv(opsDir, game string) []scriptrunner.ExtraEnvVar {
 // events (see scriptrunner.RunCreate).
 func (a *App) RunCreate(req scriptrunner.CreateRequest) {
 	var values []string
+	if err := a.checkApp(req.AppName); err != nil {
+		a.emitterFor().EmitExit("create:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
+		return
+	}
 	if a.opts.Web {
 		req.OpsDir = a.opts.OpsDir
-		if err := a.checkGame(req.AppName); err != nil {
-			a.emitterFor().EmitExit("create:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
-			return
-		}
 		req.SQLUser = a.opts.LookupEnv("DEPLOY_SQL_USER")
 		req.SQLPassword = a.opts.LookupEnv("DEPLOY_SQL_PASSWORD")
 		req.GPGPassphrase = a.opts.LookupEnv("GPG_PASSPHRASE")
@@ -1015,12 +1117,12 @@ func (a *App) RunCreate(req scriptrunner.CreateRequest) {
 // events (see scriptrunner.RunDelete).
 func (a *App) RunDelete(req scriptrunner.DeleteRequest) {
 	var values []string
+	if err := a.checkApp(req.AppName); err != nil {
+		a.emitterFor().EmitExit("delete:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
+		return
+	}
 	if a.opts.Web {
 		req.OpsDir = a.opts.OpsDir
-		if err := a.checkGame(req.AppName); err != nil {
-			a.emitterFor().EmitExit("delete:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
-			return
-		}
 		req.GPGPassphrase = a.opts.LookupEnv("GPG_PASSPHRASE")
 		values = append(values, req.GPGPassphrase)
 	}
@@ -1041,12 +1143,12 @@ func (a *App) RunDelete(req scriptrunner.DeleteRequest) {
 // events (see scriptrunner.RunRedeploy).
 func (a *App) RunRedeploy(req scriptrunner.RedeployRequest) {
 	var values []string
+	if err := a.checkApp(req.AppName); err != nil {
+		a.emitterFor().EmitExit("redeploy:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
+		return
+	}
 	if a.opts.Web {
 		req.OpsDir = a.opts.OpsDir
-		if err := a.checkGame(req.AppName); err != nil {
-			a.emitterFor().EmitExit("redeploy:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
-			return
-		}
 		req.GPGPassphrase = a.opts.LookupEnv("GPG_PASSPHRASE")
 		values = append(values, req.GPGPassphrase)
 	}
@@ -1067,7 +1169,7 @@ func (a *App) RunRedeploy(req scriptrunner.RedeployRequest) {
 // GUI can offer a redeploy proactively.
 func (a *App) CheckRedeploy(opsDir, appName string) (scriptrunner.RedeployCheck, error) {
 	opsDir = a.pin(opsDir)
-	if err := a.checkGame(appName); err != nil {
+	if err := a.checkApp(appName); err != nil {
 		return scriptrunner.RedeployCheck{}, err
 	}
 	env, err := a.scriptEnvFor(opsDir, appName)

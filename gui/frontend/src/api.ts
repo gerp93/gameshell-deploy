@@ -368,6 +368,12 @@ export interface ReaperEntry {
   outcome: string;
   error?: string;
   droplet?: string;
+  // The allowed app a droplet belongs to, or "unknown".
+  app?: string;
+  // Not an error: where a backup went, or that none is taken.
+  note?: string;
+  // Who asked, on a refusal.
+  login?: string;
 }
 export interface ReaperPass {
   time: string;
@@ -387,6 +393,11 @@ export interface ReaperStatus {
   lastPass: ReaperPass | null;
   recent: ReaperEntry[];
   warnings: string[];
+  // Requests the allowed-apps list turned away, newest first.
+  refusals: ReaperEntry[];
+  allowedApps: string[];
+  // Droplets the last pass kept because their database could not be backed up.
+  backupFailures: number;
 }
 export const getReaperStatus = (): Promise<ReaperStatus> => Backend.GetReaperStatus() as Promise<ReaperStatus>;
 // Runs one pass now, in the configured mode (report mode only lists).

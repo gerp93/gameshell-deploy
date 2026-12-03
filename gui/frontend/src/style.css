@@ -1268,6 +1268,16 @@ html.framed .app-header {
 
 .reaper-outcome.deleted,
 .reaper-outcome.failed,
-.reaper-outcome.would-delete {
+.reaper-outcome.would-delete,
+.reaper-outcome.backup-failed,
+.reaper-outcome.refused,
+.reaper-unknown,
+.reaper-backup-failed {
   color: var(--fail);
+}
+
+.reaper-unknown,
+.reaper-backup-failed,
+.reaper-outcome.backup-failed {
+  font-weight: 600;
 }

@@ -114,6 +114,9 @@ func New(cfg Config) (*Server, error) {
 	t := s.api.Type()
 	for i := 0; i < t.NumMethod(); i++ {
 		m := t.Method(i)
+		if m.Name == "ForLogin" {
+			continue // how the server hands the caller's login on, not part of the API
+		}
 		s.methods[m.Name] = m
 	}
 
@@ -254,6 +257,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// LoginScoped is implemented by an API that wants to know who is asking:
+// ForLogin returns the value to call the method on for one request (it must be
+// the same type as the API itself, and is not itself served).
+type LoginScoped interface {
+	ForLogin(login string) any
+}
+
 // handleCall runs one backend method: POST /api/<Method> with a JSON array of
 // its arguments.
 func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +309,14 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := make([]reflect.Value, 0, mt.NumIn())
-	in = append(in, s.api)
+	recv := s.api
+	if ls, ok := s.cfg.API.(LoginScoped); ok {
+		// The backend learns who is asking, so it can name them in a refusal.
+		if scoped := reflect.ValueOf(ls.ForLogin(strings.TrimSpace(r.Header.Get(LoginHeader)))); scoped.Type() == s.api.Type() {
+			recv = scoped
+		}
+	}
+	in = append(in, recv)
 	for i, raw := range rawArgs {
 		p := reflect.New(mt.In(i + 1))
 		if err := json.Unmarshal(raw, p.Interface()); err != nil {
