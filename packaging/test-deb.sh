@@ -39,6 +39,7 @@ printf '%s
 # Stand-ins for the box's own files
 ###############################################################################
 sudo mkdir -p "$D" /etc/holocron/gameshell-deploy /var/lib/holocron-gameshell-deploy
+sudo chown root:root "$D"; sudo chmod 0755 "$D"   # as on the box
 echo "wrapper-stand-in" | sudo tee "$D/start-with-vault.sh" >/dev/null
 echo "env-stand-in" | sudo tee /etc/holocron/gameshell-deploy/infisical.env >/dev/null
 echo "state-stand-in" | sudo tee /var/lib/holocron-gameshell-deploy/settings.json >/dev/null
@@ -56,7 +57,7 @@ box_files_untouched() {
 ###############################################################################
 sudo dpkg -i "$DEB"
 [ "$(stat -c '%U:%G %a' "$D/gameshell-deploy-web")" = "root:root 755" ] || fail "binary is not root:root 0755"
-[ "$(stat -c '%U:%G %a' "$D")" = "root:root 755" ] || fail "$D is not root:root 0755"
+[ "$(stat -c '%U:%G %a' "$D")" = "root:root 755" ] || fail "$D is not root:root 0755 (is $(stat -c "%U:%G %a" "$D"))"
 for f in create.sh delete.sh redeploy.sh funnel.sh; do
   [ "$(stat -c '%U:%G %a' "$D/$f")" = "root:root 755" ] || fail "$f is not root:root 0755"
 done
