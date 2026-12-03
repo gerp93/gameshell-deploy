@@ -1,0 +1,20 @@
+#!/bin/sh
+# gameshell-deploy .deb: keep the previous install for a one-step rollback.
+#
+# Before an install or upgrade overwrites /opt/holocron/gameshell-deploy, copy the whole current folder
+# (binary, scripts, and the box's own start-with-vault.sh) to /opt/holocron/gameshell-deploy.previous, replacing
+# the previous copy. Rollback: packaging/README.md. This is best effort: a failed copy must never block the install.
+set -e
+
+D=/opt/holocron/gameshell-deploy
+
+case "$1" in
+  install|upgrade)
+    if [ -x "$D/gameshell-deploy-web" ]; then
+      rm -rf "$D.previous"
+      cp -a "$D" "$D.previous" || echo "gameshell-deploy: could not save $D.previous (continuing)" >&2
+    fi
+    ;;
+esac
+
+exit 0

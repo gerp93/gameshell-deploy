@@ -16,6 +16,8 @@
 #   gameshell-deploy-scripts.tar.gz.sha256    targets/, templates/, deploy.conf.template — the
 #                                             scripts the server drives, for installs that
 #                                             do not clone this repo
+#   gameshell-deploy_<version>_amd64.deb      the same binary and scripts as a Debian package for the
+#   gameshell-deploy_<version>_amd64.deb.sha256   Holocron (packaging/README.md); holocron-deploy.yml installs it
 
 name: Release Web
 
@@ -101,11 +103,29 @@ jobs:
           tar -czf out/gameshell-deploy-scripts.tar.gz \
             create.sh delete.sh redeploy.sh funnel.sh targets templates deploy.conf.template
 
+      # The same two files the manual procedure installs, packed as a .deb for the
+      # Holocron's deploy workflow (packaging/README.md). It is installed on this
+      # runner and checked before it is attached: right version, right paths, and
+      # the box's own files (vault wrapper, env file, state) left alone.
+      - name: Build the .deb
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          packaging/build-deb.sh "$VERSION" out/gameshell-deploy-web-linux-amd64 out/gameshell-deploy-scripts.tar.gz out
+
+      - name: Test the .deb
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          packaging/test-deb.sh "out/gameshell-deploy_${VERSION#v}_amd64.deb" "$VERSION"
+
       - name: Checksums
         working-directory: out
         run: |
           sha256sum gameshell-deploy-web-linux-amd64 > gameshell-deploy-web-linux-amd64.sha256
           sha256sum gameshell-deploy-scripts.tar.gz > gameshell-deploy-scripts.tar.gz.sha256
+          deb="$(ls gameshell-deploy_*_amd64.deb)"
+          sha256sum "$deb" > "$deb.sha256"
           cat *.sha256
 
       - name: Attach to the release

@@ -4,3 +4,4 @@
 *.yaml  text eol=lf
 deploy.conf text eol=lf
 templates/allowed-apps text eol=lf
+packaging/debian/* text eol=lf

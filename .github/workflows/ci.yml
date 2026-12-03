@@ -55,3 +55,15 @@ jobs:
           GOOS: linux
           GOARCH: amd64
         run: go build -trimpath -o /tmp/gameshell-deploy-web-linux-amd64 ./cmd/web
+
+      # The Holocron's .deb (what release-web.yml attaches): build it from the
+      # binary above and the scripts, install it on this runner and check it
+      # installs the right files and leaves the box's own files alone.
+      - name: Build and test the .deb
+        run: |
+          for f in packaging/build-deb.sh packaging/test-deb.sh; do bash -n "$f"; done
+          sh -n packaging/debian/preinst
+          tar -czf /tmp/gameshell-deploy-scripts.tar.gz \
+            create.sh delete.sh redeploy.sh funnel.sh targets templates deploy.conf.template
+          packaging/build-deb.sh v0.0.0 /tmp/gameshell-deploy-web-linux-amd64 /tmp/gameshell-deploy-scripts.tar.gz /tmp/deb-out
+          packaging/test-deb.sh /tmp/deb-out/gameshell-deploy_0.0.0_amd64.deb v0.0.0
