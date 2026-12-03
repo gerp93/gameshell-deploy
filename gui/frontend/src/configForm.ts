@@ -148,14 +148,17 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     wrappers[def.key] = wrapper;
   }
 
-  // Shows the fields that apply to the chosen target and hides the rest. The
-  // hidden ones keep their values (they are still saved as typed), they just
-  // aren't asked about.
+  // Hides the droplet fields for a home-server game; the hidden ones keep
+  // their values (they are still saved as typed). The home-server fields stay
+  // visible for a Digital Ocean game too: the Deploy tab can deploy any game to
+  // the home server for one run, and when HOLOCRON_HOST_PORT isn't set it sends
+  // you here to set it — it can't be hidden from you then. They are only
+  // required (HOST_PORT) once TARGET is the home server.
   function applyTarget() {
     const holocron = targetSelect.value === "holocron";
     for (const def of fieldDefs) {
       const wrapper = wrappers[def.key];
-      if (wrapper && def.group) wrapper.style.display = (def.group === "holocron") === holocron ? "" : "none";
+      if (wrapper && def.group === "do") wrapper.style.display = holocron ? "none" : "";
     }
     if (inputs.holocronHostPort) inputs.holocronHostPort.required = holocron;
   }
@@ -398,7 +401,7 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   }
 
   const saveButton = document.createElement("button");
-  saveButton.type = "submit";
+  saveButton.type = "button";
   form.appendChild(saveButton);
 
   const message = document.createElement("div");
@@ -451,12 +454,21 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     }
   };
 
-  form.onsubmit = async (e) => {
-    e.preventDefault();
+  // Saving does NOT go through the form's submit event. On the Holocron the
+  // desktop app shows this page inside a sandboxed frame without allow-forms
+  // (remoteApp.ts keeps it that tight on purpose), and such a frame never
+  // fires "submit" at all — the Save click silently did nothing. So the
+  // button is a plain button, Enter in a field calls save() directly, and the
+  // browser's required-field check is run by hand.
+  async function save() {
     message.textContent = "";
+    if (!form.reportValidity()) {
+      message.textContent = "Fill in the required fields first.";
+      return;
+    }
     // Belt-and-suspenders alongside the dataset.disabled/pointer-events
     // block below: that's a CSS-level block, which stops clicks but not a
-    // keyboard Enter-to-submit from a focused field.
+    // keyboard Enter from a focused field.
     if (configLocked()) {
       message.textContent = "Can't save while a deploy or teardown is running for this game.";
       return;
@@ -483,7 +495,21 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     } catch (err) {
       message.textContent = `Error: ${String(err)}`;
     }
+  }
+
+  saveButton.onclick = () => void save();
+  // Enter in a text field saves, as it did with a submit button — but not in
+  // a textarea (newline), or on a button/checkbox/select (their own keys).
+  form.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    const target = e.target;
+    if (target instanceof HTMLInputElement && (target.type === "text" || target.type === "password")) {
+      e.preventDefault();
+      void save();
+    }
   };
+  // Never let the form navigate the page, however it ends up submitted.
+  form.onsubmit = (e) => e.preventDefault();
 
   // Tracks which game the form fields currently reflect, so switching games
   // repopulates them (or clears them, for a brand new game) exactly once —
