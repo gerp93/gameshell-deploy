@@ -408,6 +408,7 @@ server needs, and only needs:
 | `DEPLOY_SQL_USER`, `DEPLOY_SQL_PASSWORD` | for DigitalOcean deploys | Database user for the new droplet's MariaDB. |
 | `GPG_PASSPHRASE` | for backups | Encrypts/decrypts the database backups. |
 | each game's `EXTRA_ENV_VARS` names | per game | e.g. `MYGAME_YT_API_KEY` for `EXTRA_ENV_VARS=+YT_API_KEY` with `ENV_VAR_PREFIX=MYGAME`. |
+| `GAMESHELL_DEPLOY_SECRETS_PATH` | no | Where each secret sits in that store, as a prefix (e.g. `gameshell/prod`); the page shows every secret as `Set — gameshell/prod/DEPLOY_SQL_USER` so you can find it. Not a secret. Without it the page shows `GAMESHELL_DEPLOY_SECRETS_SOURCE` beside each one. |
 | `GAMESHELL_DEPLOY_SECRETS_SOURCE` | no | Plain words saying where the secrets above live (e.g. `Infisical vault: project gameshell, environment prod, path /`), shown beside each secret so you know where to edit it. Not a secret. With it set, the page also gets a **Reload secrets** button: the secrets are read once at startup, so it makes the server exit non-zero (refused while a deploy/redeploy/teardown runs, and no new run can start from then on) for a supervisor with `Restart=on-failure` to start it again. |
 | `DIGITALOCEAN_ACCESS_TOKEN` | for DigitalOcean games | What `doctl` reads (the server runs `doctl` itself). |
 | `HOLOCRON_SSH_TARGET` | for home-server games | `user@host` the scripts ssh to. |

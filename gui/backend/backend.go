@@ -77,6 +77,11 @@ type Options struct {
 	// shown in the UI so it can point at the place to edit them. Empty means
 	// "the server's environment".
 	SecretsSource string
+	// SecretsPath is where each secret sits, as a prefix the UI puts in front of
+	// the secret's name to show its exact place ("gameshell/prod", giving
+	// "gameshell/prod/DEPLOY_SQL_USER"). Web only; empty means the UI shows
+	// SecretsSource beside each secret instead.
+	SecretsPath string
 	// Reload makes the server restart so its secrets are read again (the web
 	// command exits and its supervisor starts it). Web only; nil means the UI
 	// offers no reload button.
@@ -662,6 +667,8 @@ type SecretsInfo struct {
 	// Source is where the secrets come from, in words ("the server's
 	// environment" when nothing more specific was configured).
 	Source string `json:"source"`
+	// Path is the prefix of each secret's place (see Options.SecretsPath); may be empty.
+	Path string `json:"path"`
 	// CanReload is whether ReloadSecrets works.
 	CanReload bool `json:"canReload"`
 }
@@ -675,7 +682,7 @@ func (a *App) GetSecretsInfo() SecretsInfo {
 	if source == "" {
 		source = "the server's environment"
 	}
-	return SecretsInfo{Web: true, Source: source, CanReload: a.opts.Reload != nil}
+	return SecretsInfo{Web: true, Source: source, Path: strings.Trim(strings.TrimSpace(a.opts.SecretsPath), "/"), CanReload: a.opts.Reload != nil}
 }
 
 // ReloadSecrets restarts the web server so it reads its secrets again (they are
