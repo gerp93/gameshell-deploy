@@ -1,5 +1,5 @@
 # Fires a release on every push to this repo's default branch — see
-# gerp93/KVG_Standards' templates/auto-release.yml for the full rationale.
+# kvgenius/KVG_Standards' templates/auto-release.yml for the full rationale.
 # Coexists with cut-release.yml (manual, explicit version); this is the
 # default, always-on path.
 
@@ -33,7 +33,7 @@ jobs:
   release:
     needs: version
     if: ${{ needs.version.outputs.new_tag != '' }}
-    uses: gerp93/KVG_Standards/.github/workflows/release-go-gui.yml@main
+    uses: kvgenius/KVG_Standards/.github/workflows/release-go-gui.yml@main
     with:
       version: ${{ needs.version.outputs.new_tag }}
       app_name: gameshell-deploy-gui

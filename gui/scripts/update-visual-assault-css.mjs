@@ -58,7 +58,7 @@ async function main() {
     process.exit(1);
   }
 
-  const url = `https://raw.githubusercontent.com/gerp93/VisualAssault/${tag}/packages/css/themes.css`;
+  const url = `https://raw.githubusercontent.com/kvgenius/VisualAssault/${tag}/packages/css/themes.css`;
   console.log(`Fetching ${url}...`);
   const res = await fetch(url);
   if (!res.ok) {

@@ -1,6 +1,6 @@
 # gameshell-deploy
 
-Shared deployment tooling for [gameshell-framework](https://github.com/gerp93/gameshell-framework)
+Shared deployment tooling for [gameshell-framework](https://github.com/kvgenius/gameshell-framework)
 games. One source of truth for the create/restore and backup/delete process;
 all game configs and backups live in this repo, decoupled from application code.
 
@@ -115,7 +115,7 @@ instead of DigitalOcean. The commands are the same (`./create.sh APP`, `./delete
 with the same `games/APP/deploy.conf` and the same GPG-encrypted `backups/`; unset, `TARGET` defaults to DigitalOcean and
 nothing about that path changes. The code is in [targets/holocron.sh](targets/holocron.sh).
 
-- **Needs** (on the box): the shared MariaDB container from the [Holocron](https://github.com/gerp93/Holocron) repo
+- **Needs** (on the box): the shared MariaDB container from the [Holocron](https://github.com/kvgenius/Holocron) repo
   (`sudo ./bootstrap.sh`, `services/mariadb/`), `git`, Docker, and passwordless `sudo` for the login user. On this PC: `ssh`
   access to the box with a key and `gpg`; no Docker and no `doctl`. The ssh target is never stored here: it is
   `HOLOCRON_SSH_TARGET`, or `DEPLOY_TARGET` from `~/.config/kvguzzler/deploy.env`.
@@ -184,7 +184,7 @@ export UNPREFIXED_KEY=...
 
 This repo (including the `gui/` desktop app — see [gui/README.md](gui/README.md))
 follows the shared conventions in
-[gerp93/KVG_Standards](https://github.com/gerp93/KVG_Standards): theming,
+[kvgenius/KVG_Standards](https://github.com/kvgenius/KVG_Standards): theming,
 release/CI, self-update, and licensing all defer to that repo as the source
 of truth. See its `README.md` for the full catalog and this repo's own
 [TODO.md](TODO.md) for the product backlog (as opposed to standards

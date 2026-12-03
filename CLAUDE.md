@@ -6,10 +6,10 @@ new styles, formatters, or abstractions.
 
 ## What this is
 
-Shared deployment tooling for [gameshell-framework](https://github.com/gerp93/gameshell-framework)
-games (currently [card-judge](https://github.com/gerp93/card-judge),
-[timeline-trivia](https://github.com/gerp93/timeline-trivia), and
-[track-timeline](https://github.com/gerp93/track-timeline)). It is a
+Shared deployment tooling for [gameshell-framework](https://github.com/kvgenius/gameshell-framework)
+games (currently [card-judge](https://github.com/kvgenius/card-judge),
+[timeline-trivia](https://github.com/kvgenius/timeline-trivia), and
+[track-timeline](https://github.com/kvgenius/track-timeline)). It is a
 **control plane and artifact store**: you run its scripts from a checkout of
 this repo, passing an app name (`./create.sh APP_NAME`); config and backups
 for every game live in this repo too, under `games/APP_NAME/`. There is no
@@ -247,7 +247,7 @@ bump is never a reason to cut one here. That's the "not centralized"
 part — it doesn't mean this repo goes unversioned, and it does have its own
 release process (below). Don't couple the two without discussing it first.
 
-**Releases follow the [gerp93/KVG_Standards](https://github.com/gerp93/KVG_Standards)
+**Releases follow the [kvgenius/KVG_Standards](https://github.com/kvgenius/KVG_Standards)
 desktop-GUI convention: both an automatic and a manual path, not one or the
 other.** [`auto-release.yml`](.github/workflows/auto-release.yml) bumps a
 patch version and ships a release on every push to the default branch —
