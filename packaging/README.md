@@ -3,7 +3,7 @@
 Every release gets `gameshell-deploy_<version>_amd64.deb` next to the existing `gameshell-deploy-web-linux-amd64` and
 `gameshell-deploy-scripts.tar.gz` assets (built by `release-web.yml` with `build-deb.sh`, installed and checked on the runner
 by `test-deb.sh` before it is attached; CI runs the same two scripts on every pull request).
-`.github/workflows/holocron-deploy.yml` then installs it on the Holocron after each successful **Auto Release** on `main`,
+`.github/workflows/holocron-deploy.yml` (added once the box side is ready) then installs it on the Holocron after each successful **Auto Release** on `main`,
 through the reusable `deploy-holocron.yml` in `kvgenius/KVG_Standards`.
 
 ## What the package installs
