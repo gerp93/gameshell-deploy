@@ -1218,13 +1218,40 @@ html.framed .app-header {
   margin: 0 0.5rem 0.5rem 0;
 }
 
-/* Web UI: a secret's state and where to edit it, in place of an input. */
+/* Web UI: one compact line per secret (name, state, key-test result), stacked
+   vertically, instead of the two-column grid of inputs the desktop app uses. */
+html.web .field-grid {
+  grid-template-columns: 1fr;
+}
+
+.secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+}
+
+.secret-row > label {
+  margin: 0;
+  min-width: 20rem;
+}
+
+.secret-status {
+  font-size: 0.85rem;
+}
+
 .secret-status.ok {
   color: var(--ok);
 }
 
 .secret-status.fail {
   color: var(--fail);
+}
+
+.secret-row .secret-check-row {
+  margin: 0;
 }
 
 .secrets-panel {

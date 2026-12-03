@@ -100,15 +100,16 @@ export function createSecretField(
   hint.hidden = IS_WEB;
 
   // Web UI only: "✓ Set — …" or "✗ Not set — …", naming the place to edit it.
-  const webStatus = document.createElement("p");
-  webStatus.className = "hint secret-status";
+  const webStatus = document.createElement("span");
+  webStatus.className = "secret-status";
   webStatus.hidden = !IS_WEB;
+  // One compact line per secret: name, state, and any key-test result.
+  if (IS_WEB) wrap.classList.add("secret-row");
   function paintWebStatus(isSet: boolean) {
-    const name = labelText.split(" ")[0];
-    webStatus.className = `hint secret-status ${isSet ? "ok" : "fail"}`;
-    webStatus.textContent = isSet
-      ? `✓ Set — read from ${secretsSource()}. To change it, edit ${name} there, then click Reload secrets.`
-      : `✗ Not set — add ${name} in ${secretsSource()}, then click Reload secrets.`;
+    webStatus.className = `secret-status ${isSet ? "ok" : "fail"}`;
+    // The vault location is said once, in the Reload secrets row above; a Not set
+    // line says where to add it so it makes sense on its own.
+    webStatus.textContent = isSet ? "✓ Set" : `✗ Not set — add it in ${secretsSource()}, then Reload secrets`;
   }
 
   const checkRow = document.createElement("div");
