@@ -1,17 +1,16 @@
 import { openURL, runFunnel } from "./api";
 import { refreshStatus } from "./appPanel";
 import { state, notify, runningKind } from "./state";
+import { section } from "./ui";
+import { icon } from "./icons";
 
 // Internet access for a game running on the home server: Tailscale Funnel on or
 // off. A new game is private; this is the only place the GUI makes one public,
 // and turning it on always asks first. Only shown for a deployed home-server
 // game with nothing running for it.
 export function createFunnelPanel(): { el: HTMLElement; render: () => void } {
-  const el = document.createElement("div");
-  el.className = "funnel-panel";
-
-  const title = document.createElement("h3");
-  title.textContent = "Internet access (Tailscale Funnel)";
+  const card = section("Internet access", "Tailscale Funnel: off keeps the game private to your tailnet.", "funnel-panel");
+  const el = card.el;
 
   const statusLine = document.createElement("div");
   statusLine.className = "status-line";
@@ -32,14 +31,14 @@ export function createFunnelPanel(): { el: HTMLElement; render: () => void } {
   const openButton = document.createElement("button");
   openButton.type = "button";
   openButton.className = "secondary";
-  openButton.textContent = "Open public link ↗";
+  openButton.append(icon("external"), document.createTextNode("Open public link"));
   const buttons = document.createElement("div");
   buttons.className = "row";
   buttons.append(onButton, offButton, openButton);
 
   // Inline confirmation rather than a popup, so the warning is always visible.
   const confirmBox = document.createElement("div");
-  confirmBox.className = "status-line";
+  confirmBox.className = "callout danger confirm-box";
   confirmBox.style.display = "none";
   const confirmText = document.createElement("p");
   const confirmRow = document.createElement("div");
@@ -47,6 +46,7 @@ export function createFunnelPanel(): { el: HTMLElement; render: () => void } {
   const confirmYes = document.createElement("button");
   confirmYes.type = "button";
   confirmYes.textContent = "Yes, publish it";
+  confirmYes.className = "danger";
   const confirmNo = document.createElement("button");
   confirmNo.type = "button";
   confirmNo.className = "secondary";
@@ -55,10 +55,14 @@ export function createFunnelPanel(): { el: HTMLElement; render: () => void } {
   confirmBox.append(confirmText, confirmRow);
 
   const output = document.createElement("pre");
-  output.className = "funnel-output";
+  output.className = "funnel-output log-pane short";
   output.style.display = "none";
 
-  el.append(title, statusLine, urlLine, hint, buttons, confirmBox, output);
+  const state_ = document.createElement("span");
+  state_.className = "tag";
+  card.title.after(state_);
+  card.actions.append(buttons);
+  card.body.append(statusLine, urlLine, hint, confirmBox, output);
 
   let busy = false;
   let confirmFor = "";
@@ -121,6 +125,8 @@ export function createFunnelPanel(): { el: HTMLElement; render: () => void } {
     if (confirmFor && confirmFor !== state.appName) confirmFor = "";
     const port = funnelPort();
     const on = status.funnelOn;
+    state_.className = `tag ${on ? "tag-ok" : "tag-neutral"}`;
+    state_.textContent = on ? "Public" : "Private";
     statusLine.textContent = on
       ? "Funnel is ON — anyone with the link can reach this game from the internet."
       : "Funnel is off — this game is not reachable from the internet.";

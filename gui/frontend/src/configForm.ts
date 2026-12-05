@@ -12,6 +12,7 @@ import { createSecretField } from "./secretField";
 import { joinSpec, specHost, splitSpec } from "./secretCheckSpec";
 import { refreshGames } from "./appPanel";
 import { state, notify, isGameRunning } from "./state";
+import { actionBar, choice, el as make, fieldLabel, section, tag, uid } from "./ui";
 
 // True while either script is running for the selected game — deploy.conf
 // changing mid-run wouldn't affect that run (create.sh/delete.sh already
@@ -52,38 +53,43 @@ type TextFieldKey = Exclude<keyof DeployConf, "secretChecks">;
 // games, "holocron" fields only for games on the home server, the rest for both.
 type FieldGroup = "do" | "holocron" | undefined;
 
-const fieldDefs: Array<{ key: TextFieldKey; label: string; required: boolean; group?: FieldGroup }> = [
-  { key: "appName", label: "APP_NAME", required: true },
-  { key: "envVarPrefix", label: "ENV_VAR_PREFIX", required: true },
-  { key: "dbName", label: "DB_NAME", required: true },
-  { key: "httpPort", label: "HTTP_PORT", required: true },
-  { key: "gitRepo", label: "GIT_REPO (owner/name)", required: true },
-  { key: "gitUpstream", label: "GIT_UPSTREAM (optional)", required: false },
-  { key: "gitBranch", label: "GIT_BRANCH (blank = repo default)", required: false },
-  { key: "holocronHostPort", label: "HOLOCRON_HOST_PORT (port on the home server, one per game)", required: false, group: "holocron" },
-  {
-    key: "holocronFunnelPort",
-    label: "HOLOCRON_FUNNEL_PORT (443, 8443 or 10000 — only needed for Funnel)",
-    required: false,
-    group: "holocron",
-  },
-  {
-    key: "holocronBind",
-    label: "HOLOCRON_BIND (blank = only on the box; 0.0.0.0 = also on your home network)",
-    required: false,
-    group: "holocron",
-  },
-  { key: "holocronCpus", label: "HOLOCRON_CPUS (optional, default 1)", required: false, group: "holocron" },
-  { key: "holocronMemory", label: "HOLOCRON_MEMORY (optional, default 512m)", required: false, group: "holocron" },
-  { key: "dropletRegion", label: "DROPLET_REGION (optional)", required: false, group: "do" },
-  { key: "dropletImage", label: "DROPLET_IMAGE (optional)", required: false, group: "do" },
-  { key: "dropletSize", label: "DROPLET_SIZE (optional)", required: false, group: "do" },
-  { key: "maxUptimeHours", label: "MAX_UPTIME_HOURS (optional — warn when up longer)", required: false },
+// Each field shows a plain name with the deploy.conf key beside it; an
+// optional field's default is its placeholder, so a blank box says what it
+// falls back to.
+type SectionId = "game" | "source" | "do" | "holocron" | "limits";
+const fieldDefs: Array<{
+  key: TextFieldKey;
+  name: string;
+  title: string;
+  required: boolean;
+  group?: FieldGroup;
+  section: SectionId;
+  placeholder?: string;
+  help?: string;
+}> = [
+  { key: "appName", name: "APP_NAME", title: "App name", required: true, section: "game", help: "Names the droplet/app or container." },
+  { key: "envVarPrefix", name: "ENV_VAR_PREFIX", title: "Env var prefix", required: true, section: "game", help: "Must match the game's main.go." },
+  { key: "dbName", name: "DB_NAME", title: "Database", required: true, section: "game" },
+  { key: "httpPort", name: "HTTP_PORT", title: "HTTP port", required: true, section: "game", placeholder: "8080" },
+  { key: "gitRepo", name: "GIT_REPO", title: "Repository", required: true, section: "source", placeholder: "owner/name" },
+  { key: "gitBranch", name: "GIT_BRANCH", title: "Branch", required: false, section: "source", placeholder: "repo default" },
+  { key: "gitUpstream", name: "GIT_UPSTREAM", title: "Upstream to sync from", required: false, section: "source", placeholder: "optional · owner/name" },
+  { key: "dropletRegion", name: "DROPLET_REGION", title: "Region", required: false, group: "do", section: "do", placeholder: "nyc3" },
+  { key: "dropletSize", name: "DROPLET_SIZE", title: "Droplet size", required: false, group: "do", section: "do", placeholder: "chosen at deploy" },
+  { key: "dropletImage", name: "DROPLET_IMAGE", title: "Image", required: false, group: "do", section: "do", placeholder: "default" },
+  { key: "holocronHostPort", name: "HOLOCRON_HOST_PORT", title: "Host port", required: false, group: "holocron", section: "holocron", placeholder: "one per game, e.g. 8102" },
+  { key: "holocronFunnelPort", name: "HOLOCRON_FUNNEL_PORT", title: "Funnel port", required: false, group: "holocron", section: "holocron", placeholder: "443, 8443 or 10000", help: "Only needed to make it public." },
+  { key: "holocronBind", name: "HOLOCRON_BIND", title: "Bind address", required: false, group: "holocron", section: "holocron", placeholder: "only on the box", help: "0.0.0.0 also opens it to your home network." },
+  { key: "holocronCpus", name: "HOLOCRON_CPUS", title: "CPUs", required: false, group: "holocron", section: "holocron", placeholder: "1" },
+  { key: "holocronMemory", name: "HOLOCRON_MEMORY", title: "Memory", required: false, group: "holocron", section: "holocron", placeholder: "512m" },
+  { key: "maxUptimeHours", name: "MAX_UPTIME_HOURS", title: "Uptime reminder (hours)", required: false, section: "limits", placeholder: "no reminder", help: "Flags the game once it has been up longer than this." },
 ];
 
 export function createConfigForm(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
-  el.innerHTML = `<p class="hint">Stored at games/APP_NAME/deploy.conf. Save it to unlock the Deploy tab.</p>`;
+  el.className = "panel config-panel";
+  const intro = make("p", "panel-intro");
+  el.appendChild(intro);
 
   // Only shown while creating a brand new game (state.deployConfFound ===
   // false) — lets the operator start from an existing game's config instead
@@ -92,12 +98,12 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   // distinct APP_NAME/DB_NAME). Outside the <form> and explicitly
   // type="button" so it can't be triggered by Enter/submit.
   const cloneWrap = document.createElement("div");
-  cloneWrap.className = "field";
-  const cloneLabel = document.createElement("label");
-  cloneLabel.textContent = "Clone config from";
-  const cloneRow = document.createElement("div");
-  cloneRow.className = "row";
+  cloneWrap.className = "callout accent clone-box";
   const cloneSelect = document.createElement("select");
+  cloneSelect.id = "clone-from";
+  const cloneLabel = fieldLabel("Start from another game's config", "", cloneSelect.id);
+  const cloneRow = document.createElement("div");
+  cloneRow.className = "row nowrap";
   const cloneButton = document.createElement("button");
   cloneButton.type = "button";
   cloneButton.className = "secondary";
@@ -111,39 +117,58 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
 
   // Where the game runs. Decides which of the fields below apply (droplet
   // settings for DigitalOcean, ports for the home server).
-  const targetWrap = document.createElement("div");
-  targetWrap.className = "field";
-  const targetLabel = document.createElement("label");
-  targetLabel.textContent = "TARGET (where the game runs)";
-  const targetSelect = document.createElement("select");
-  for (const [value, text] of [
-    ["", "Digital Ocean (app + database droplet)"],
-    ["holocron", "Home server (holocron: Docker, optional Tailscale Funnel)"],
-  ]) {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = text;
-    targetSelect.appendChild(opt);
-  }
-  targetWrap.append(targetLabel, targetSelect);
-  form.appendChild(targetWrap);
+  // TARGET, as two cards rather than a drop-down: it decides which of the
+  // fields below apply.
+  const targetName = uid("target");
+  const doChoice = choice(targetName, "", "Digital Ocean", "Database droplet + App Platform app. Billed while up.");
+  const homeChoice = choice(targetName, "holocron", "Home server", "Docker on the Holocron, private unless you turn on Funnel.");
+  const targetSelect = {
+    get value(): string {
+      return homeChoice.input.checked ? "holocron" : "";
+    },
+    set value(v: string) {
+      homeChoice.input.checked = v === "holocron";
+      doChoice.input.checked = v !== "holocron";
+    },
+  };
 
-  const grid = document.createElement("div");
-  grid.className = "field-grid";
-  form.appendChild(grid);
+  const sections: Record<SectionId, ReturnType<typeof section>> = {
+    game: section("Game", "How the game is named and how it reads its settings."),
+    source: section("Source code", "Where Digital Ocean or the home server builds it from."),
+    do: section("Digital Ocean droplet", "Defaults for the database droplet. Deploy can override the region for one run."),
+    holocron: section("Home server", "Container settings on the Holocron."),
+    limits: section("Reminders"),
+  };
+  const whereSection = section("Where it runs", "", "target-section");
+  whereSection.title.after(make("code", "field-key", "TARGET"));
+  const targetChoices = make("div", "choice-list two");
+  targetChoices.append(doChoice.el, homeChoice.el);
+  whereSection.body.append(targetChoices);
+
+  const grids = {} as Record<SectionId, HTMLElement>;
+  for (const id of Object.keys(sections) as SectionId[]) {
+    grids[id] = make("div", "field-grid");
+    sections[id].body.append(grids[id]);
+  }
+  form.append(sections.game.el, sections.source.el, whereSection.el, sections.do.el, sections.holocron.el);
   const inputs: Partial<Record<TextFieldKey, HTMLInputElement>> = {};
   const wrappers: Partial<Record<TextFieldKey, HTMLElement>> = {};
 
   for (const def of fieldDefs) {
     const wrapper = document.createElement("div");
     wrapper.className = "field";
-    const label = document.createElement("label");
-    label.textContent = def.label;
     const input = document.createElement("input");
+    input.id = uid(`conf-${def.key}`);
     input.required = def.required;
-    wrapper.appendChild(label);
-    wrapper.appendChild(input);
-    grid.appendChild(wrapper);
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("autocapitalize", "off");
+    if (def.placeholder) input.placeholder = def.placeholder;
+    const label = fieldLabel(def.title, def.name, input.id);
+    if (!def.required) label.append(make("span", "field-optional", "optional"));
+    wrapper.append(label, input);
+    if (def.help) wrapper.append(make("p", "field-help", def.help));
+    grids[def.section].appendChild(wrapper);
     inputs[def.key] = input;
     wrappers[def.key] = wrapper;
   }
@@ -156,13 +181,21 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   // required (HOST_PORT) once TARGET is the home server.
   function applyTarget() {
     const holocron = targetSelect.value === "holocron";
-    for (const def of fieldDefs) {
-      const wrapper = wrappers[def.key];
-      if (wrapper && def.group === "do") wrapper.style.display = holocron ? "none" : "";
-    }
+    sections.do.el.style.display = holocron ? "none" : "";
+    // Kept visible for a Digital Ocean game (see above), but as an optional
+    // extra at the end rather than as if it were this game's target.
+    sections.holocron.title.textContent = holocron ? "Home server" : "Home server (only to deploy there once)";
+    sections.holocron.el.classList.toggle("muted-section", !holocron);
+    if (holocron) whereSection.el.after(sections.holocron.el);
+    else sections.limits.el.before(sections.holocron.el);
     if (inputs.holocronHostPort) inputs.holocronHostPort.required = holocron;
+    const hostLabel = wrappers.holocronHostPort?.querySelector(".field-optional") as HTMLElement | null;
+    if (hostLabel) hostLabel.hidden = holocron;
   }
-  targetSelect.onchange = () => applyTarget();
+  doChoice.input.onchange = homeChoice.input.onchange = () => {
+    applyTarget();
+    markDirty();
+  };
   if (inputs.envVarPrefix) {
     inputs.envVarPrefix.oninput = () => {
       for (const row of extraEnvRows) updateRowResolved(row);
@@ -173,22 +206,22 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   // single space-separated field — commas in a pasted list used to fail
   // validation as part of the name. Stored back as the same deploy.conf
   // string create.sh sources ("+NAME" means concat with ENV_VAR_PREFIX).
-  const extraEnvSection = document.createElement("div");
-  extraEnvSection.className = "field extra-env-section";
-  const extraEnvLabel = document.createElement("label");
-  extraEnvLabel.textContent = "EXTRA_ENV_VARS (optional)";
-  const extraEnvHint = document.createElement("p");
-  extraEnvHint.className = "hint";
-  extraEnvHint.textContent =
-    'One name per row. Check concat with prefix to prepend ENV_VAR_PREFIX (e.g. YT_API_KEY → TRACK_TIMELINE_YT_API_KEY). Tick "Enable key check" on a row to have the Deploy tab test that key against its service.';
+  const extraEnvCard = section(
+    "App secrets",
+    "Names only — the values are asked for at deploy time (or come from the environment/keychain) and never written here.",
+    "extra-env-section",
+  );
+  extraEnvCard.title.after(make("code", "field-key", "EXTRA_ENV_VARS"));
   const extraEnvList = document.createElement("div");
   extraEnvList.className = "extra-env-list";
   const extraEnvAdd = document.createElement("button");
   extraEnvAdd.type = "button";
-  extraEnvAdd.className = "secondary";
-  extraEnvAdd.textContent = "+ Add extra var";
-  extraEnvSection.append(extraEnvLabel, extraEnvHint, extraEnvList, extraEnvAdd);
-  form.appendChild(extraEnvSection);
+  extraEnvAdd.className = "secondary small";
+  extraEnvAdd.textContent = "+ Add secret";
+  extraEnvCard.actions.append(extraEnvAdd);
+  const extraEmpty = make("p", "hint empty-hint", "None. Add one for each API key the game needs.");
+  extraEnvCard.body.append(extraEnvList, extraEmpty);
+  form.append(extraEnvCard.el, sections.limits.el);
 
   type ExtraEnvRow = {
     // Holds the name row and the key-check editor beneath it; this is what
@@ -225,6 +258,10 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
 
     const nameInput = document.createElement("input");
     nameInput.type = "text";
+    nameInput.className = "mono";
+    nameInput.setAttribute("aria-label", "Variable name");
+    nameInput.spellcheck = false;
+    nameInput.setAttribute("autocapitalize", "characters");
     nameInput.placeholder = "YT_API_KEY";
     nameInput.value = entry?.name ?? "";
     nameInput.autocomplete = "off";
@@ -236,14 +273,15 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     // New rows default to concatenating the prefix — that's the usual case
     // (game-prefixed API keys). Unchecked means inject the name as-is.
     prefixCheck.checked = entry?.concatPrefix ?? true;
-    checkLabel.append(prefixCheck, document.createTextNode(" concat with prefix"));
+    checkLabel.append(prefixCheck, document.createTextNode(" Add prefix"));
+    checkLabel.title = "Prepend ENV_VAR_PREFIX_ to the name";
 
     const resolved = document.createElement("span");
     resolved.className = "extra-env-resolved";
 
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "secondary";
+    remove.className = "link-button danger";
     remove.textContent = "Remove";
 
     // --- key check editor -------------------------------------------------
@@ -257,7 +295,8 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     const enableCheck = document.createElement("input");
     enableCheck.type = "checkbox";
     enableCheck.checked = parts.url !== "";
-    enableLabel.append(enableCheck, document.createTextNode(" Enable key check"));
+    enableLabel.append(enableCheck, document.createTextNode(" Key check"));
+    enableLabel.title = "Test this key against its service before each deploy";
 
     const body = document.createElement("div");
     body.className = "secret-check-config";
@@ -267,8 +306,8 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
 
     const urlField = document.createElement("div");
     urlField.className = "field";
-    const urlLabel = document.createElement("label");
-    urlLabel.textContent = "Check URL (GET, https only)";
+    const urlLabel = fieldLabel("Check URL");
+    urlLabel.append(make("span", "field-note", "GET, https only"));
     const checkUrl = document.createElement("input");
     checkUrl.type = "text";
     checkUrl.autocomplete = "off";
@@ -278,8 +317,8 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
 
     const headersField = document.createElement("div");
     headersField.className = "field";
-    const headersLabel = document.createElement("label");
-    headersLabel.textContent = "Headers (optional, one per line)";
+    const headersLabel = fieldLabel("Headers");
+    headersLabel.append(make("span", "field-note", "optional, one per line"));
     const checkHeaders = document.createElement("textarea");
     checkHeaders.rows = 2;
     checkHeaders.spellcheck = false;
@@ -351,17 +390,24 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
       item.remove();
       const idx = extraEnvRows.indexOf(row);
       if (idx >= 0) extraEnvRows.splice(idx, 1);
+      extraEmpty.hidden = extraEnvRows.length > 0;
+      markDirty();
     };
 
-    wrap.append(nameInput, checkLabel, enableLabel, resolved, remove);
-    item.append(wrap, body);
+    wrap.append(nameInput, checkLabel, enableLabel, remove);
+    item.append(wrap, resolved, body);
     extraEnvList.appendChild(item);
     extraEnvRows.push(row);
+    extraEmpty.hidden = true;
     updateRowResolved(row);
     if (enableCheck.checked) void prefill();
   }
 
-  extraEnvAdd.onclick = () => addExtraEnvRow();
+  extraEnvAdd.onclick = () => {
+    addExtraEnvRow();
+    extraEnvRows[extraEnvRows.length - 1]?.nameInput.focus();
+    markDirty();
+  };
 
   function extraEnvFromRows(): string {
     return serializeExtraEnvVars(
@@ -395,6 +441,7 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   function fillExtraEnvRows(raw: string, checks: SecretCheckEntry[]) {
     extraEnvList.innerHTML = "";
     extraEnvRows.length = 0;
+    extraEmpty.hidden = false;
     for (const entry of parseExtraEnvVars(raw)) {
       addExtraEnvRow(entry, checks.find((c) => c.name === entry.name)?.spec ?? "");
     }
@@ -402,13 +449,33 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
 
   const saveButton = document.createElement("button");
   saveButton.type = "button";
-  form.appendChild(saveButton);
+  saveButton.className = "primary-action";
 
+  // Unsaved edits are flagged in the save bar, which stays on screen.
+  const bar = actionBar();
+  const dirtyTag = tag("Unsaved changes", "override");
+  dirtyTag.hidden = true;
   const message = document.createElement("div");
   message.className = "status-line";
+  bar.status.append(dirtyTag, message);
+  bar.buttons.append(saveButton);
+  let dirty = false;
+  function markDirty() {
+    if (dirty) return;
+    dirty = true;
+    dirtyTag.hidden = false;
+    message.textContent = "";
+  }
+  function clearDirty() {
+    dirty = false;
+    dirtyTag.hidden = true;
+  }
+  form.addEventListener("input", () => markDirty());
+  form.addEventListener("change", () => markDirty());
+
   el.appendChild(cloneWrap);
   el.appendChild(form);
-  el.appendChild(message);
+  el.appendChild(bar.el);
 
   function currentConf(): DeployConf {
     const conf = { ...emptyConf };
@@ -428,6 +495,7 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
     targetSelect.value = conf.target === "holocron" ? "holocron" : "";
     applyTarget();
     fillExtraEnvRows(conf.extraEnvVars ?? "", conf.secretChecks ?? []);
+    clearDirty();
   }
 
   cloneButton.onclick = async () => {
@@ -446,6 +514,7 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
       // operator adjust whatever needs to stay unique (DB_NAME especially,
       // since two games sharing one would collide on the same droplet).
       fillForm({ ...result.conf, appName: inputs.appName!.value });
+      markDirty();
       cloneMessage.textContent = `Cloned from ${sourceAppName} — review DB_NAME and other fields before saving.`;
     } catch (err) {
       cloneMessage.textContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
@@ -490,6 +559,7 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
         await refreshGames();
       }
       state.deployConf = conf;
+      clearDirty();
       message.textContent = "Saved.";
       notify();
     } catch (err) {
@@ -525,11 +595,10 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
   function render() {
     const locked = configLocked();
     el.dataset.disabled = state.appName && !locked ? "false" : "true";
-    saveButton.textContent = locked
-      ? "Deploy/teardown running…"
-      : state.deployConfFound
-        ? "Save deploy.conf"
-        : "Create deploy.conf";
+    saveButton.textContent = locked ? "Locked while a run is in progress" : state.deployConfFound ? "Save" : "Create game";
+    intro.textContent = state.deployConfFound
+      ? `Saved in games/${state.appName}/deploy.conf. Non-secret values only — safe to commit.`
+      : "This game has no deploy.conf yet. Fill in the required fields and create it to unlock Deploy.";
     if (!state.loadingGame && state.appName !== formForApp) {
       formForApp = state.appName;
       cloneMessage.textContent = "";

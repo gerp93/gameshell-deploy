@@ -4,24 +4,19 @@
 // the element stays hidden, so the desktop app is unchanged.
 
 import { IS_WEB, getSecretsInfo, reloadSecrets } from "./api";
+import { button as makeButton, el as make, section } from "./ui";
 
 export function createSecretsPanel(): { el: HTMLElement } {
-  const el = document.createElement("section");
-  el.className = "secrets-panel";
+  const card = section("Server secrets", "", "secrets-panel");
+  const el = card.el;
   el.hidden = true;
 
-  const text = document.createElement("p");
-  text.className = "hint";
-  const row = document.createElement("div");
-  row.className = "row";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "secondary";
-  button.textContent = "Reload secrets";
-  const status = document.createElement("span");
-  status.className = "secret-check-result";
-  row.append(button, status);
-  el.append(text, row);
+  const text = card.desc;
+  const source = make("p", "secrets-source");
+  const button = makeButton("Reload secrets", { variant: "secondary", icon: "refresh" });
+  const status = make("span", "secret-check-result");
+  card.actions.append(button);
+  card.body.append(source, status);
 
   // After the server has been told to restart, wait for it to go away and come
   // back, then reload the page so every field reflects the new secrets.
@@ -64,7 +59,8 @@ export function createSecretsPanel(): { el: HTMLElement } {
     void getSecretsInfo()
       .then((info) => {
         if (!info.web || !info.canReload) return;
-        text.textContent = `Secrets are read from ${info.source}. They are loaded when the server starts, so after you change one there, click Reload secrets.`;
+        text.textContent = "Read once when the server starts. After you change one in the store, reload them here.";
+        source.textContent = info.source;
         el.hidden = false;
       })
       .catch(() => {});

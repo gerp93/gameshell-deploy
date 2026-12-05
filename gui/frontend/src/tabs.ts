@@ -1,6 +1,8 @@
 export interface TabDef {
   id: string;
   label: () => string;
+  // When true the tab shows a pulsing dot (a script is running for it).
+  busy?: () => boolean;
   el: HTMLElement;
   // Omit for "always visible". When it returns false, the tab's button and
   // content are both hidden — e.g. Deploy/Teardown before deploy.conf exists
@@ -21,6 +23,7 @@ export function createTabs(
 
   const bar = document.createElement("div");
   bar.className = "tab-bar";
+  bar.setAttribute("role", "tablist");
   const content = document.createElement("div");
   content.className = "tab-content";
 
@@ -29,6 +32,7 @@ export function createTabs(
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tab-button";
+    btn.setAttribute("role", "tab");
     btn.onclick = () => {
       setActive(tab.id);
       render();
@@ -64,7 +68,13 @@ export function createTabs(
       const visible = isVisible(tab);
       btn.style.display = visible ? "" : "none";
       btn.textContent = tab.label();
+      if (tab.busy?.()) {
+        const dot = document.createElement("span");
+        dot.className = "busy-dot";
+        btn.prepend(dot);
+      }
       btn.classList.toggle("active", tab.id === active);
+      btn.setAttribute("aria-selected", String(tab.id === active));
       tab.el.style.display = visible && tab.id === active ? "" : "none";
     }
   }

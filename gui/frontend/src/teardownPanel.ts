@@ -16,16 +16,18 @@ import {
 import { createRunSummary } from "./runSummary";
 import { createSecretField } from "./secretField";
 import { createRememberCheckbox } from "./rememberCheckbox";
+import { actionBar, choice, el as make, fieldLabel, section } from "./ui";
+import { icon } from "./icons";
 
 export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
+  el.className = "panel teardown-panel";
   // Worded per target in render() below.
-  const introHint = document.createElement("p");
-  introHint.className = "hint";
-  el.appendChild(introHint);
+  const introHint = document.createElement("div");
+  introHint.className = "callout danger teardown-intro";
 
   const leftoverHint = document.createElement("p");
-  leftoverHint.className = "hint";
+  leftoverHint.className = "callout warn";
 
   // Same DigitalOcean key list as the deploy panel. Backup ssh/scp has to
   // offer the private key that matches whatever was attached at create
@@ -33,11 +35,12 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   // (or exhaust MaxAuthTries) unless delete.sh is told which key to pin.
   const sshKeyWrap = document.createElement("div");
   sshKeyWrap.className = "field";
-  const sshKeyLabel = document.createElement("label");
-  sshKeyLabel.textContent = "SSH key (must match the one attached at create)";
-  const sshKeyRow = document.createElement("div");
-  sshKeyRow.className = "row";
   const sshKeySelect = document.createElement("select");
+  sshKeySelect.id = "teardown-ssh-key";
+  const sshKeyLabel = fieldLabel("SSH key", "", sshKeySelect.id);
+  sshKeyLabel.append(make("span", "field-note", "the one attached when it was deployed"));
+  const sshKeyRow = document.createElement("div");
+  sshKeyRow.className = "row nowrap";
   const refreshKeysButton = document.createElement("button");
   refreshKeysButton.type = "button";
   refreshKeysButton.className = "secondary";
@@ -78,16 +81,12 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   const status = document.createElement("div");
   status.className = "status-line";
 
-  const backupYes = document.createElement("input");
-  backupYes.type = "radio";
-  backupYes.name = "backup";
-  backupYes.value = "yes";
+  const yesChoice = choice("backup", "yes", "Back up first", "Recommended. The backup is what the next deploy restores.");
+  const noChoice = choice("backup", "no", "Skip backup", "The database is gone for good.");
+  const backupYes = yesChoice.input;
   backupYes.checked = true;
   backupYes.onchange = () => updateGPGVisibility();
-  const backupNo = document.createElement("input");
-  backupNo.type = "radio";
-  backupNo.name = "backup";
-  backupNo.value = "no";
+  const backupNo = noChoice.input;
   backupNo.onchange = () => updateGPGVisibility();
 
   const gpgPassphraseField = createSecretField(
@@ -114,14 +113,15 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   // recoverably, since nothing is destroyed.
   const gpgConfirmWrap = document.createElement("div");
   gpgConfirmWrap.className = "field desktop-only"; // nothing is typed in the web UI, so nothing to confirm
-  const gpgConfirmLabel = document.createElement("label");
-  gpgConfirmLabel.textContent = "Confirm GPG_PASSPHRASE";
   const gpgConfirmInput = document.createElement("input");
   gpgConfirmInput.type = "password";
+  gpgConfirmInput.id = "teardown-gpg-confirm";
+  gpgConfirmInput.autocomplete = "off";
+  const gpgConfirmLabel = fieldLabel("Confirm", "GPG_PASSPHRASE", gpgConfirmInput.id);
   gpgConfirmInput.oninput = () => render();
   gpgConfirmWrap.append(gpgConfirmLabel, gpgConfirmInput);
   const gpgMismatchWarning = document.createElement("div");
-  gpgMismatchWarning.className = "status-line";
+  gpgMismatchWarning.className = "field-error";
 
   const remember = createRememberCheckbox((on) => gpgPassphraseField.refreshTypedHint(on));
 
@@ -138,8 +138,8 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   }
 
   const teardownButton = document.createElement("button");
-  teardownButton.textContent = "Teardown";
-  teardownButton.style.marginTop = "0.5rem";
+  teardownButton.className = "danger primary-action";
+  teardownButton.append(icon("trash"), document.createTextNode("Tear down"));
 
   // delete.sh can run for several games at once (see scriptrunner.go) — this
   // pane just re-points at whichever game is currently selected.
@@ -232,14 +232,8 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
     });
   };
 
-  const backupLabelYes = document.createElement("label");
-  backupLabelYes.style.display = "block";
-  backupLabelYes.style.fontWeight = "normal";
-  backupLabelYes.append(backupYes, " Back up database first");
-  const backupLabelNo = document.createElement("label");
-  backupLabelNo.style.display = "block";
-  backupLabelNo.style.fontWeight = "normal";
-  backupLabelNo.append(backupNo, " Skip backup");
+  const backupLabelYes = yesChoice.el;
+  const backupLabelNo = noChoice.el;
 
   // Same button as the deploy panel's: the backups this teardown writes (and
   // any earlier ones) are worth being able to inspect while the game is up.
@@ -252,39 +246,25 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
   openBackupsButton.style.pointerEvents = "auto";
   openBackupsButton.onclick = () => void openBackupsFolder(state.opsDir, state.appName);
 
-  const actionRow = document.createElement("div");
-  actionRow.className = "row";
-  actionRow.append(openBackupsButton, teardownButton);
+  const bar = actionBar();
+  bar.status.append(status);
+  bar.buttons.append(openBackupsButton, teardownButton);
+  const actionRow = bar.el;
 
   const runSummary = createRunSummary("delete");
 
   // Hidden while a teardown is in flight — same reasoning as the deploy
   // panel: a run you switch back to should show progress, not a form.
-  const formParts = [
-    sshKeyWrap,
-    backupLabelYes,
-    backupLabelNo,
-    gpgPassphraseWrap,
-    gpgConfirmWrap,
-    gpgMismatchWarning,
-    remember.el,
-    actionRow,
-  ];
+  const backupSection = section("Backup", "Taken over SSH and encrypted with your GPG passphrase before anything is deleted.");
+  const backupChoices = make("div", "choice-list two");
+  backupChoices.append(backupLabelYes, backupLabelNo);
+  const gpgGrid = make("div", "field-grid");
+  gpgGrid.append(gpgPassphraseWrap, gpgConfirmWrap);
+  backupSection.body.append(backupChoices, sshKeyWrap, gpgGrid, gpgMismatchWarning, remember.el);
 
-  el.append(
-    leftoverHint,
-    sshKeyWrap,
-    backupLabelYes,
-    backupLabelNo,
-    gpgPassphraseWrap,
-    gpgConfirmWrap,
-    gpgMismatchWarning,
-    remember.el,
-    actionRow,
-    runSummary.el,
-    logPane.el,
-    status,
-  );
+  const formParts = [introHint, backupSection.el, actionRow];
+
+  el.append(leftoverHint, introHint, backupSection.el, actionRow, runSummary.el, logPane.el);
 
   // Split from updateGPGVisibility so render() can re-apply it after
   // restoring the form (which sets every part back to display:"") without
@@ -338,8 +318,8 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
 
     remember.sync(state.appName);
     introHint.textContent = isHolocronGame()
-      ? "Backs up the database (if you ask), then removes this game from the home server: its container, database and files. Games on Funnel are taken off the internet first."
-      : "Deletes the droplet and app for this game.";
+      ? "Removes this game from the home server: its container, database and files (after the backup, if you keep it on). A game on Funnel is taken off the internet first."
+      : "Deletes this game's droplet and app on Digital Ocean, database included (after the backup, if you keep it on). Billing stops.";
     logPane.showGame(state.appName);
     leftoverHint.textContent =
       hasFailedExit("create", state.appName) && isDeployed() === true && isHolocronGame()
@@ -368,7 +348,7 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
     const missingKey = backupYes.checked && !isHolocronGame() && !sshKeySelect.value;
     teardownButton.disabled = !ready || running || mismatch || missingKey;
     gpgMismatchWarning.textContent = mismatch ? "GPG_PASSPHRASE and its confirmation don't match." : "";
-    status.textContent = preflightPassed() ? "" : "Fix the failing Prerequisites checks above before tearing down.";
+    status.textContent = preflightPassed() ? "" : "Blocked by a failing prerequisite check (see the banner above).";
   }
 
   render();

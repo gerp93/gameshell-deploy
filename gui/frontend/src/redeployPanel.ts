@@ -7,6 +7,8 @@ import { isHolocronGame, state, preflightPassed, isGameRunning, getGameRun, clea
 import { createRunSummary } from "./runSummary";
 import { createSecretField } from "./secretField";
 import { createRememberCheckbox } from "./rememberCheckbox";
+import { actionBar, choice, el as make, fieldLabel, section } from "./ui";
+import { icon } from "./icons";
 
 // Ships the latest commit of the branch to the running app, leaving the
 // database droplet alone (see redeploy.sh). Offered whenever the game has a
@@ -14,14 +16,14 @@ import { createRememberCheckbox } from "./rememberCheckbox";
 // there is any — and it sits above Teardown on the same tab.
 export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
-  el.className = "redeploy-panel";
+  el.className = "panel redeploy-panel";
 
   const DO_INTRO =
     "Builds the latest commit of the branch and rolls it out to the running app. The database droplet isn't touched; " +
     "the game migrates its own schema on startup, and if the new build fails to start the previous one keeps serving. " +
     "Env vars, app size and branch stay as they were deployed.";
   const intro = document.createElement("p");
-  intro.className = "hint";
+  intro.className = "panel-intro";
   intro.textContent = DO_INTRO;
 
   // --- is there new code? ---------------------------------------------------
@@ -30,12 +32,13 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
   codeLine.className = "status-line";
   const checkButton = document.createElement("button");
   checkButton.type = "button";
-  checkButton.className = "secondary";
-  checkButton.textContent = "Check for new code";
+  checkButton.className = "secondary small";
+  checkButton.append(icon("refresh"), document.createTextNode("Check again"));
   checkButton.onclick = () => void refreshCodeCheck();
-  const codeRow = document.createElement("div");
-  codeRow.className = "row";
-  codeRow.append(codeLine, checkButton);
+  const codeSection = section("Code");
+  codeSection.actions.append(checkButton);
+  codeSection.body.append(codeLine);
+  const codeRow = codeSection.el;
 
   // Destructive SQL the new commits add (see redeploy.sh's scan). The GUI can't
   // answer the script's prompt — it always runs with --yes — so this is where
@@ -66,11 +69,12 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
 
   const sshKeyWrap = document.createElement("div");
   sshKeyWrap.className = "field";
-  const sshKeyLabel = document.createElement("label");
-  sshKeyLabel.textContent = "SSH key (must match the one attached at create)";
-  const sshKeyRow = document.createElement("div");
-  sshKeyRow.className = "row";
   const sshKeySelect = document.createElement("select");
+  sshKeySelect.id = "redeploy-ssh-key";
+  const sshKeyLabel = fieldLabel("SSH key", "", sshKeySelect.id);
+  sshKeyLabel.append(make("span", "field-note", "the one attached when it was deployed"));
+  const sshKeyRow = document.createElement("div");
+  sshKeyRow.className = "row nowrap";
   const refreshKeysButton = document.createElement("button");
   refreshKeysButton.type = "button";
   refreshKeysButton.className = "secondary";
@@ -108,26 +112,15 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
     render();
   }
 
-  const backupYes = document.createElement("input");
-  backupYes.type = "radio";
-  backupYes.name = "redeploy-backup";
-  backupYes.value = "yes";
+  const yesChoice = choice("redeploy-backup", "yes", "Back up first", "Recommended. Saves an encrypted copy of the live database.");
+  const noChoice = choice("redeploy-backup", "no", "Skip backup", "Faster, but nothing can undo a bad migration.");
+  const backupYes = yesChoice.input;
   backupYes.checked = true;
   backupYes.onchange = () => updateGPGVisibility();
-  const backupNo = document.createElement("input");
-  backupNo.type = "radio";
-  backupNo.name = "redeploy-backup";
-  backupNo.value = "no";
+  const backupNo = noChoice.input;
   backupNo.onchange = () => updateGPGVisibility();
-
-  const backupLabelYes = document.createElement("label");
-  backupLabelYes.style.display = "block";
-  backupLabelYes.style.fontWeight = "normal";
-  backupLabelYes.append(backupYes, " Back up the live database first");
-  const backupLabelNo = document.createElement("label");
-  backupLabelNo.style.display = "block";
-  backupLabelNo.style.fontWeight = "normal";
-  backupLabelNo.append(backupNo, " Skip backup");
+  const backupLabelYes = yesChoice.el;
+  const backupLabelNo = noChoice.el;
 
   const gpgPassphraseField = createSecretField(
     "GPG_PASSPHRASE (only if backing up)",
@@ -143,14 +136,15 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
 
   const gpgConfirmWrap = document.createElement("div");
   gpgConfirmWrap.className = "field desktop-only"; // nothing is typed in the web UI, so nothing to confirm
-  const gpgConfirmLabel = document.createElement("label");
-  gpgConfirmLabel.textContent = "Confirm GPG_PASSPHRASE";
   const gpgConfirmInput = document.createElement("input");
   gpgConfirmInput.type = "password";
+  gpgConfirmInput.id = "redeploy-gpg-confirm";
+  gpgConfirmInput.autocomplete = "off";
+  const gpgConfirmLabel = fieldLabel("Confirm", "GPG_PASSPHRASE", gpgConfirmInput.id);
   gpgConfirmInput.oninput = () => render();
   gpgConfirmWrap.append(gpgConfirmLabel, gpgConfirmInput);
   const gpgMismatchWarning = document.createElement("div");
-  gpgMismatchWarning.className = "status-line";
+  gpgMismatchWarning.className = "field-error";
 
   const remember = createRememberCheckbox((on) => gpgPassphraseField.refreshTypedHint(on));
 
@@ -195,14 +189,15 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
 
   const forceRebuildCheck = document.createElement("input");
   forceRebuildCheck.type = "checkbox";
+  forceRebuildCheck.setAttribute("role", "switch");
   const forceRebuildLabel = document.createElement("label");
-  forceRebuildLabel.style.display = "block";
-  forceRebuildLabel.style.fontWeight = "normal";
-  forceRebuildLabel.append(forceRebuildCheck, " Force a full rebuild (ignore App Platform's build cache)");
+  forceRebuildLabel.className = "switch";
+  const forceRebuildText = make("span", "switch-text", "Force a full rebuild (ignore App Platform's build cache)");
+  forceRebuildLabel.append(forceRebuildCheck, make("span", "switch-track"), forceRebuildText);
 
   const redeployButton = document.createElement("button");
-  redeployButton.textContent = "Redeploy";
-  redeployButton.style.marginTop = "0.5rem";
+  redeployButton.className = "primary-action";
+  redeployButton.append(icon("rocket"), document.createTextNode("Redeploy"));
 
   // Stays clickable even while the rest of the panel is disabled (e.g.
   // preflight failing) — it's just inspecting files, not redeploying anything.
@@ -213,12 +208,12 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
   openBackupsButton.style.pointerEvents = "auto";
   openBackupsButton.onclick = () => void openBackupsFolder(state.opsDir, state.appName);
 
-  const actionRow = document.createElement("div");
-  actionRow.className = "row";
-  actionRow.append(openBackupsButton, redeployButton);
-
   const status = document.createElement("div");
   status.className = "status-line";
+  const bar = actionBar();
+  bar.status.append(status);
+  bar.buttons.append(openBackupsButton, redeployButton);
+  const actionRow = bar.el;
 
   const runSummary = createRunSummary("redeploy");
 
@@ -329,35 +324,19 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
 
   // Hidden while a redeploy is in flight, like the other panels: a run you
   // switch back to should show progress, not a form implying it hasn't started.
-  const formParts = [
-    sshKeyWrap,
-    backupLabelYes,
-    backupLabelNo,
-    gpgPassphraseWrap,
-    gpgConfirmWrap,
-    gpgMismatchWarning,
-    remember.el,
-    forceRebuildLabel,
-    actionRow,
-  ];
+  codeSection.body.append(sqlBox);
+  const backupSection = section("Backup", "Taken from the live database before the new build rolls out.");
+  const backupChoices = make("div", "choice-list two");
+  backupChoices.append(backupLabelYes, backupLabelNo);
+  const gpgGrid = make("div", "field-grid");
+  gpgGrid.append(gpgPassphraseWrap, gpgConfirmWrap);
+  backupSection.body.append(backupChoices, sshKeyWrap, gpgGrid, gpgMismatchWarning, remember.el);
+  const optionsSection = section("Options");
+  optionsSection.body.append(forceRebuildLabel);
 
-  el.append(
-    intro,
-    codeRow,
-    sqlBox,
-    sshKeyWrap,
-    backupLabelYes,
-    backupLabelNo,
-    gpgPassphraseWrap,
-    gpgConfirmWrap,
-    gpgMismatchWarning,
-    remember.el,
-    forceRebuildLabel,
-    actionRow,
-    runSummary.el,
-    logPane.el,
-    status,
-  );
+  const formParts = [intro, backupSection.el, optionsSection.el, actionRow];
+
+  el.append(intro, codeRow, backupSection.el, optionsSection.el, actionRow, runSummary.el, logPane.el);
 
   updateGPGVisibility();
 
@@ -442,7 +421,7 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
         "The database isn't touched; the game migrates its own schema on startup, and if the new version doesn't answer the previous one is put back. " +
         "The env file, ports and limits stay as they were deployed."
       : DO_INTRO;
-    forceRebuildLabel.lastChild!.textContent = isHolocronGame()
+    forceRebuildText.textContent = isHolocronGame()
       ? " Force a full rebuild (ignore Docker's build cache)"
       : " Force a full rebuild (ignore App Platform's build cache)";
 
@@ -465,9 +444,9 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
     redeployButton.disabled = !ready || running || mismatch || missingKey || unacknowledged;
     gpgMismatchWarning.textContent = mismatch ? "GPG_PASSPHRASE and its confirmation don't match." : "";
     if (!preflightPassed()) {
-      status.textContent = "Fix the failing Prerequisites checks above before redeploying.";
+      status.textContent = "Blocked by a failing prerequisite check (see the banner above).";
     } else if (unacknowledged) {
-      status.textContent = "Tick the box above to confirm you've reviewed the SQL changes.";
+      status.textContent = "Confirm you've reviewed the SQL changes above.";
     } else {
       status.textContent = "";
     }

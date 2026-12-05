@@ -33,8 +33,15 @@ function applyTheme(slug: string): void {
 // when the browser tells us, else just the parent window), and only a known slug
 // is applied. Until the first message the theme saved on this server shows.
 let followingShell = false;
+let listening = false;
+
+// Every theme picker on the page (the header's and the System sheet's) shows
+// the same choice.
+const pickers = new Set<HTMLSelectElement>();
 
 function followShellTheme(): void {
+  if (listening) return;
+  listening = true;
   const shellOrigin = window.location.ancestorOrigins?.[0];
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.source !== window.parent || (shellOrigin !== undefined && e.origin !== shellOrigin)) return;
@@ -63,8 +70,10 @@ export function createThemeSwitcher(): HTMLElement {
 
   select.onchange = () => {
     applyTheme(select.value);
+    for (const other of pickers) other.value = select.value;
     void setTheme(select.value);
   };
+  pickers.add(select);
 
   select.classList.add("theme-select");
   if (IS_FRAMED) followShellTheme();

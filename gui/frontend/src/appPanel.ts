@@ -2,6 +2,8 @@ import { checkGameStatus, getOpsDir, listGameStatuses, listGames, loadDeployConf
 import { refreshCodeCheck } from "./codeCheck";
 import { state, notify, runningKind } from "./state";
 import { tagForGame } from "./uptime";
+import { button, iconButton, matchesNarrow } from "./ui";
+import { icon } from "./icons";
 
 // Re-checks Digital Ocean status for the currently selected game — exported
 // so deployPanel/teardownPanel can call it once a run finishes, since a
@@ -132,90 +134,137 @@ export async function refreshGames(clearSelectionIfGone = false): Promise<void> 
   void refreshAllStatuses();
 }
 
-// The sidebar: a list of games under games/, plus a small "add new" form at
-// the bottom. Selecting a game loads its deploy.conf and DO status; the
-// main content area (see main.ts) reacts to state.appName changing.
-export function createAppPanel(): { el: HTMLElement; render: () => void } {
+// The sidebar: the tool's status (health, spend) on top, then the games under
+// games/ with a "New game" form. Selecting a game loads its deploy.conf and DO
+// status; the main content area (see localApp.ts) reacts to state.appName
+// changing. On a phone this is the first screen, and picking a game opens it.
+export function createAppPanel(statusNodes: HTMLElement[]): { el: HTMLElement; render: () => void } {
   const el = document.createElement("aside");
   el.className = "sidebar";
+  el.setAttribute("aria-label", "Games");
+
+  const statusBlock = document.createElement("div");
+  statusBlock.className = "sidebar-status";
+  statusBlock.append(...statusNodes);
 
   const headingRow = document.createElement("div");
   headingRow.className = "sidebar-heading-row";
-  const heading = document.createElement("div");
+  const heading = document.createElement("h2");
   heading.className = "sidebar-heading";
   heading.textContent = "Games";
-  const refreshButton = document.createElement("button");
-  refreshButton.type = "button";
-  refreshButton.className = "icon-button";
-  refreshButton.title = "Refresh game list";
-  refreshButton.textContent = "⟳";
+  const refreshButton = iconButton("refresh", "Refresh game list");
   refreshButton.onclick = () => void refreshGames(true);
-  headingRow.append(heading, refreshButton);
+  const newButton = button("New", { variant: "secondary", icon: "plus", title: "Add a new game" });
+  newButton.classList.add("small");
+  newButton.dataset.action = "new-game";
+  headingRow.append(heading, refreshButton, newButton);
 
   const list = document.createElement("div");
   list.className = "game-list";
 
+  // "New game": a name for the games/ folder, then the Config tab opens to
+  // fill in its deploy.conf.
   const newWrap = document.createElement("div");
   newWrap.className = "sidebar-new";
+  newWrap.hidden = true;
+  const newLabel = document.createElement("label");
+  newLabel.className = "field-label";
+  newLabel.textContent = "New game folder name";
   const newNameInput = document.createElement("input");
-  newNameInput.placeholder = "new-app-name";
-  const useNewButton = document.createElement("button");
-  useNewButton.type = "button";
-  useNewButton.className = "secondary";
-  useNewButton.textContent = "+ Add game";
-  useNewButton.onclick = () => {
+  newNameInput.placeholder = "my-game";
+  newNameInput.autocomplete = "off";
+  newNameInput.spellcheck = false;
+  newNameInput.setAttribute("autocapitalize", "off");
+  newLabel.htmlFor = newNameInput.id = "new-game-name";
+  const newRow = document.createElement("div");
+  newRow.className = "row";
+  const useNewButton = button("Create", {});
+  const cancelNewButton = button("Cancel", { variant: "secondary" });
+  newRow.append(useNewButton, cancelNewButton);
+  newWrap.append(newLabel, newNameInput, newRow);
+  const showNew = (show: boolean) => {
+    newWrap.hidden = !show;
+    newButton.hidden = show;
+    if (show) newNameInput.focus();
+    else newNameInput.value = "";
+  };
+  newButton.onclick = () => showNew(true);
+  cancelNewButton.onclick = () => showNew(false);
+  const submitNew = () => {
     const name = newNameInput.value.trim();
-    if (name) {
-      newNameInput.value = "";
-      void chooseApp(name);
+    if (!name) return;
+    showNew(false);
+    // A new game has no deploy.conf yet: start on the Config tab.
+    state.activeTab = "config";
+    void openGame(name);
+  };
+  useNewButton.onclick = submitNew;
+  newNameInput.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitNew();
+    } else if (e.key === "Escape") {
+      showNew(false);
     }
   };
-  newWrap.append(newNameInput, useNewButton);
 
   const errorBox = document.createElement("div");
   errorBox.className = "sidebar-error";
 
-  el.append(headingRow, list, newWrap, errorBox);
+  el.append(statusBlock, headingRow, newWrap, list, errorBox);
 
   function renderList() {
     list.innerHTML = "";
     if (state.games.length === 0) {
       const empty = document.createElement("div");
-      empty.className = "hint";
-      empty.textContent = "No games yet — add one below.";
+      empty.className = "empty-list";
+      empty.textContent = state.opsDir ? "No games yet. Add one with New." : "";
       list.appendChild(empty);
       return;
     }
     for (const name of state.games) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "game-item" + (name === state.appName ? " active" : "");
-      const nameLine = document.createElement("div");
-      nameLine.textContent = name;
-      item.appendChild(nameLine);
-      // Mark games with a script in flight, so a deploy left running in the
-      // background is visible from the sidebar rather than only after
-      // selecting that game again.
-      const kind = runningKind(name);
-      if (kind) {
-        const dot = document.createElement("span");
-        dot.className = "game-item-running";
-        dot.textContent = "●";
-        dot.title = kind === "create" ? "Deploying…" : kind === "redeploy" ? "Redeploying…" : "Tearing down…";
-        nameLine.appendChild(dot);
-      }
-      // Deployed / down / partial, with how long it's been up.
+      const active = name === state.appName;
+      item.className = "game-item" + (active ? " active" : "");
+      if (active) item.setAttribute("aria-current", "true");
+      // Deployed / down / partial, with how long it's been up. A game with a
+      // script in flight shows that instead, so a deploy left running in the
+      // background is visible from the list rather than only after selecting it.
       const tag = tagForGame(name);
+      const dot = document.createElement("span");
+      dot.className = `status-dot status-${tag.kind}`;
+      dot.title = tag.title;
+      const text = document.createElement("span");
+      text.className = "game-item-text";
+      const nameLine = document.createElement("span");
+      nameLine.className = "game-item-name";
+      nameLine.textContent = name;
+      text.appendChild(nameLine);
       if (tag.label) {
-        const tagLine = document.createElement("div");
+        const tagLine = document.createElement("span");
         tagLine.className = `game-item-tag game-item-tag-${tag.kind}`;
         tagLine.textContent = (tag.kind === "over" || tag.kind === "partial" ? "⚠ " : "") + tag.label;
         tagLine.title = tag.title;
-        item.appendChild(tagLine);
+        text.appendChild(tagLine);
       }
-      item.onclick = () => void chooseApp(name);
+      const kind = runningKind(name);
+      item.title = kind ? (kind === "create" ? "Deploying…" : kind === "redeploy" ? "Redeploying…" : "Tearing down…") : tag.title;
+      item.append(dot, text, icon("chevron", "icon game-item-chevron"));
+      item.onclick = () => void openGame(name);
       list.appendChild(item);
     }
+  }
+
+  // A game picked by the operator: select it and, on a phone, open its screen
+  // (with a history entry, so the system's back gesture returns to the list).
+  async function openGame(appName: string) {
+    if (matchesNarrow() && state.view !== "game") {
+      history.pushState({ gsdView: "game" }, "");
+    }
+    state.view = "game";
+    window.scrollTo(0, 0);
+    await chooseApp(appName);
   }
 
   async function chooseApp(appName: string) {
@@ -246,7 +295,7 @@ export function createAppPanel(): { el: HTMLElement; render: () => void } {
       state.opsDir = await getOpsDir();
     } catch (err) {
       errorBox.textContent = String(err);
-      newWrap.style.display = "none";
+      newButton.hidden = true;
       notify();
       return;
     }

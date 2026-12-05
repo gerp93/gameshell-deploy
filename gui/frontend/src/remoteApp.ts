@@ -4,6 +4,7 @@ import { createAppHeader } from "./appHeader";
 import { createSpinner } from "./spinner";
 import { createThemeSwitcher } from "./themeSwitcher";
 import { enableLocalFallback, fallbackConfirmText } from "./localFallback";
+import { icon } from "./icons";
 
 // The window when the scope is a deploy server: the same header and scope bar as
 // on this computer (appHeader.ts), and below it the server's own web UI in a
@@ -42,12 +43,14 @@ export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void 
   const app = document.getElementById("app")!;
   const origin = new URL(server.url).origin;
 
-  const browserButton = el("button", "secondary", "Open in browser");
+  const browserButton = el("button", "secondary");
+  browserButton.append(icon("external"), document.createTextNode("Open in browser"));
   browserButton.type = "button";
   browserButton.title = "Open this deploy server's page in your default browser";
   browserButton.onclick = () => void openURL(server.url);
   const { versionLabel, updateButton } = createAppControls();
-  const header = createAppHeader([createThemeSwitcher(), browserButton, versionLabel, updateButton]);
+  for (const node of [versionLabel, updateButton]) node.classList.add("wide-only");
+  const header = createAppHeader([createThemeSwitcher(), versionLabel, updateButton, browserButton]);
 
   const view = el("main", "remote-view");
   const status = el("section", "remote-status");
@@ -76,10 +79,19 @@ export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void 
     window.clearTimeout(loadTimer);
   };
 
+  // The scope bar's active server shows the connection's state as a dot.
+  const setLink = (s: "connecting" | "up" | "down"): void => {
+    document.documentElement.dataset.link = s;
+  };
+
   const showStatus = (...nodes: Node[]): void => {
     frame.hidden = true;
     status.hidden = false;
-    status.replaceChildren(...nodes);
+    const card = el("div", "status-card");
+    const buttons = el("div", "status-buttons");
+    for (const n of nodes) (n instanceof HTMLButtonElement ? buttons : card).append(n);
+    if (buttons.childElementCount > 0) card.append(buttons);
+    status.replaceChildren(card);
   };
 
   const button = (label: string, onclick: () => void, primary = false): HTMLButtonElement => {
@@ -123,10 +135,12 @@ export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void 
   };
 
   const connecting = (): void => {
+    setLink("connecting");
     showStatus(el("h2", undefined, `Connecting to the deploy server ${server.name}…`), createSpinner("Checking the deploy server…"));
   };
 
   const unreachable = (res: ConnectionCheck): void => {
+    setLink("down");
     let left = RETRY_SECONDS;
     const count = el("p", "dim");
     const tick = (): void => {
@@ -156,6 +170,7 @@ export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void 
   };
 
   const blocked = (res: ConnectionCheck): void => {
+    setLink("down");
     showStatus(
       el("h2", undefined, `${server.name} can't be shown inside this app yet`),
       el("p", "addr", server.url),
@@ -193,6 +208,7 @@ export function startRemoteApp(info: ConnectionInfo, server: SavedServer): void 
           window.clearTimeout(loadTimer);
           status.hidden = true;
           frame.hidden = false;
+          setLink("up");
           sendTheme();
           frame.focus();
         };
