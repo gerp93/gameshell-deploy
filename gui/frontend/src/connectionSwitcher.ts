@@ -11,6 +11,7 @@ import {
   type SavedServer,
 } from "./api";
 import { FALLBACK_LABEL, FALLBACK_NOTE } from "./localFallback";
+import { icon } from "./icons";
 
 // The scope switcher in the header: [ This computer | Server A | Server B ].
 //
@@ -64,14 +65,17 @@ export function createConnectionSwitcher(): HTMLElement {
   group.setAttribute("aria-label", "Where gameshell-deploy runs");
   const select = el("select", "scope-select");
   select.setAttribute("aria-label", "Where gameshell-deploy runs");
-  const gear = el("button", "secondary scope-gear", "⚙");
+  const gear = el("button", "icon-button scope-gear");
+  gear.append(icon("settings"));
   gear.type = "button";
   gear.title = "Manage deploy servers…";
   gear.setAttribute("aria-label", "Manage deploy servers");
 
   const manageDialog = el("dialog", "connection-dialog");
   const editDialog = el("dialog", "connection-dialog");
-  wrap.append(group, select, gear, manageDialog, editDialog);
+  // Says what the bar chooses: where deploys run (not where a game runs).
+  const caption = el("span", "scope-caption", "Deploy from");
+  wrap.append(caption, group, select, gear, manageDialog, editDialog);
 
   // --- switching ---------------------------------------------------------
 
@@ -90,16 +94,22 @@ export function createConnectionSwitcher(): HTMLElement {
     wrap.classList.toggle("many", info.servers.length > SEGMENTS_MAX);
 
     group.replaceChildren();
-    const segment = (label: string, active: boolean, onclick: () => void, extra = ""): void => {
-      const b = el("button", `scope-segment${active ? " active" : ""}${extra}`, label);
+    const segment = (label: string, active: boolean, onclick: () => void, extra = "", glyph?: "monitor" | "server", note = ""): void => {
+      const b = el("button", `scope-segment${active ? " active" : ""}${extra}`);
+      if (glyph) b.append(icon(glyph));
+      b.append(el("span", "scope-name", label));
+      if (note) b.append(el("span", "scope-note", note));
       b.type = "button";
       b.setAttribute("aria-pressed", String(active));
-      b.title = label;
+      b.title = note ? `${label} (${note})` : label;
       b.onclick = onclick;
       group.appendChild(b);
     };
-    if (info.localAllowed) segment("This computer", info.scope === "local", () => switchTo("local"));
-    for (const sv of info.servers) segment(sv.name, info.scope === sv.id, () => switchTo(sv.id));
+    // With a deploy server saved, this computer is only the fallback: say so on
+    // the segment itself.
+    const fallback = info.servers.length > 0;
+    if (info.localAllowed) segment("This computer", info.scope === "local", () => switchTo("local"), fallback ? " fallback" : "", "monitor", fallback ? "fallback" : "");
+    for (const sv of info.servers) segment(sv.name, info.scope === sv.id, () => switchTo(sv.id), "", "server");
     if (info.servers.length === 0) segment("Add deploy server…", false, () => openEdit(null), " add");
 
     select.replaceChildren();
@@ -108,7 +118,7 @@ export function createConnectionSwitcher(): HTMLElement {
       o.value = value;
       select.appendChild(o);
     };
-    if (info.localAllowed) option("local", "This computer");
+    if (info.localAllowed) option("local", info.servers.length > 0 ? "This computer (fallback)" : "This computer");
     for (const sv of info.servers) option(sv.id, sv.name);
     option(ADD_VALUE, "Add deploy server…");
     if (info.servers.length > 0) option(MANAGE_VALUE, "Manage deploy servers…");

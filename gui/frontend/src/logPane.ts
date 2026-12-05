@@ -1,6 +1,7 @@
 import type { ExitInfo, LogLine } from "./api";
 import { getGameRun, type RunKind } from "./state";
 import { onLine, onFinish } from "./runTracking";
+import { icon } from "./icons";
 
 export interface LogPane {
   el: HTMLDivElement;
@@ -24,15 +25,20 @@ function exitText(info: { code: number; err?: string }): string {
 // past Teardown output or vice versa.
 export function createLogPane(kind: RunKind, onFinished: (info: ExitInfo) => void): LogPane {
   const wrap = document.createElement("div");
+  wrap.className = "log-wrap";
 
   const header = document.createElement("div");
   header.className = "log-pane-header";
+  const title = document.createElement("span");
+  title.className = "log-title";
+  title.textContent = "Output";
   const copyButton = document.createElement("button");
   copyButton.type = "button";
-  copyButton.className = "icon-button";
+  copyButton.className = "link-button";
   copyButton.title = "Copy log to clipboard";
-  copyButton.textContent = "⧉";
-  header.appendChild(copyButton);
+  const copyLabel = document.createTextNode(" Copy");
+  copyButton.append(icon("copy"), copyLabel);
+  header.append(title, copyButton);
 
   const el = document.createElement("div");
   el.className = "log-pane";
@@ -51,6 +57,8 @@ export function createLogPane(kind: RunKind, onFinished: (info: ExitInfo) => voi
   function redraw() {
     el.innerHTML = "";
     const run = getGameRun(kind, currentApp);
+    // No history for this game: nothing to show, not an empty black box.
+    wrap.hidden = run.lines.length === 0 && !run.lastExit && !run.running;
     for (const line of run.lines) {
       appendRow(line.text, line.stream === "stderr");
     }
@@ -74,12 +82,8 @@ export function createLogPane(kind: RunKind, onFinished: (info: ExitInfo) => voi
   copyButton.onclick = () => {
     navigator.clipboard.writeText(currentText()).then(
       () => {
-        copyButton.textContent = "✓";
-        copyButton.title = "Copied";
-        setTimeout(() => {
-          copyButton.textContent = "⧉";
-          copyButton.title = "Copy log to clipboard";
-        }, 1200);
+        copyLabel.textContent = " Copied";
+        setTimeout(() => (copyLabel.textContent = " Copy"), 1200);
       },
       () => {
         copyButton.title = "Couldn't copy — clipboard access unavailable";
@@ -89,6 +93,7 @@ export function createLogPane(kind: RunKind, onFinished: (info: ExitInfo) => voi
 
   onLine(kind, (line: LogLine) => {
     if (line.appName !== currentApp) return;
+    wrap.hidden = false;
     appendRow(line.text, line.stream === "stderr");
     el.scrollTop = el.scrollHeight;
   });

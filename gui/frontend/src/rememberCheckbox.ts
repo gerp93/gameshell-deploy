@@ -13,18 +13,24 @@ export function createRememberCheckbox(onChange: (remember: boolean) => void): {
   sync: (appName: string) => void;
 } {
   const el = document.createElement("div");
-  el.className = "field desktop-only"; // there is no keychain on the web server
+  el.className = "field remember-box desktop-only"; // there is no keychain on the web server
 
   const label = document.createElement("label");
-  label.className = "extra-env-check";
+  label.className = "switch";
   const check = document.createElement("input");
   check.type = "checkbox";
-  label.append(check, document.createTextNode(" Remember GPG_PASSPHRASE on this computer"));
+  check.setAttribute("role", "switch");
+  const track = document.createElement("span");
+  track.className = "switch-track";
+  const text = document.createElement("span");
+  text.className = "switch-text";
+  text.textContent = "Remember the passphrase on this computer";
+  label.append(check, track, text);
 
   const hint = document.createElement("p");
   hint.className = "hint";
   hint.textContent =
-    "Saves the passphrase in the OS keychain (not in the repo or deploy.conf) when you start the run, and pre-fills it next time. Same setting as \"Remember secrets\" on the Deploy tab.";
+    "Kept in the OS keychain (never the repo or deploy.conf) and pre-filled next time. Same setting as \"Remember secrets\" on Deploy.";
 
   const status = document.createElement("div");
   status.className = "status-line";

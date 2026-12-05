@@ -2,6 +2,8 @@ import { deleteGame, openURL, renameGame, selectApp } from "./api";
 import { refreshGames } from "./appPanel";
 import { state, notify, runningKind } from "./state";
 import { busyLabel, formatDuration, isOverLimit, maxUptimeHours, uptimeMs } from "./uptime";
+import { button, createMenu, el as make, iconButton } from "./ui";
+import { icon } from "./icons";
 
 // The selected game's name + deployed/not-deployed pill, shown above the
 // Config/Deploy tabs. Also owns the "Delete game" action — it's the one
@@ -11,9 +13,24 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
   el.className = "game-header";
 
-  const hint = document.createElement("p");
-  hint.className = "hint";
-  hint.textContent = "Select a game from the sidebar, or add a new one.";
+  const hint = make("div", "empty-state");
+  hint.append(
+    make("span", "empty-state-mark"),
+    make("h2", undefined, "No game selected"),
+    make("p", undefined, "Pick a game from the list to deploy, redeploy or tear it down, or add a new one with New."),
+  );
+  hint.firstElementChild!.append(icon("rocket"));
+
+  // Phone only (hidden by CSS on a wide window): back to the games list.
+  const backButton = iconButton("back", "All games", "icon-button back-button");
+  backButton.dataset.action = "back";
+  backButton.onclick = () => {
+    if (history.state?.gsdView === "game") history.back();
+    else {
+      state.view = "list";
+      notify();
+    }
+  };
 
   const titleRow = document.createElement("div");
   titleRow.className = "game-header-title";
@@ -23,19 +40,17 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
   const uptime = document.createElement("span");
   uptime.className = "game-uptime";
 
-  const deleteButton = document.createElement("button");
-  deleteButton.type = "button";
-  deleteButton.className = "secondary";
-  deleteButton.textContent = "Delete game";
-  deleteButton.onclick = () => showConfirm();
+  // Rename and Delete are rare, and Delete is destructive: they live in the
+  // "⋯" menu rather than as buttons beside Open app.
+  const menu = createMenu("More actions for this game", [
+    { text: "Rename folder…", icon: "edit", onclick: () => startRename() },
+    { text: "Delete game…", icon: "trash", danger: true, onclick: () => showConfirm() },
+  ]);
 
   // Shown only once a deploy has an ingress URL assigned. Opened via the Go
   // side rather than an <a href> — this is a webview, so a plain link would
   // navigate the app's own window instead of the operator's browser.
-  const openAppButton = document.createElement("button");
-  openAppButton.type = "button";
-  openAppButton.className = "secondary";
-  openAppButton.textContent = "Open app ↗";
+  const openAppButton = button("Open app", { variant: "secondary", icon: "external" });
   openAppButton.onclick = () => {
     const url = state.status?.appURL;
     if (url) void openURL(url);
@@ -45,12 +60,6 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
   // names the actual DO droplet/app, stays put and is edited in the Config
   // tab. Clicking the title itself starts the edit, with the button as the
   // discoverable affordance for that.
-  const renameButton = document.createElement("button");
-  renameButton.type = "button";
-  renameButton.className = "secondary";
-  renameButton.textContent = "Rename";
-  renameButton.onclick = () => startRename();
-
   title.style.cursor = "pointer";
   title.title = "Click to rename";
   title.onclick = () => startRename();
@@ -79,7 +88,7 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
 
   const actions = document.createElement("div");
   actions.className = "game-header-actions";
-  actions.append(openAppButton, renameButton, deleteButton);
+  actions.append(openAppButton, menu.el);
 
   const renameActions = document.createElement("div");
   renameActions.className = "game-header-actions";
@@ -89,7 +98,11 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
   const renameError = document.createElement("div");
   renameError.className = "status-line";
 
-  titleRow.append(title, renameInput, pill, uptime, actions, renameActions);
+  const titleText = make("div", "game-title-text");
+  const meta = make("div", "game-meta");
+  meta.append(pill, uptime);
+  titleText.append(title, renameInput, meta);
+  titleRow.append(backButton, titleText, actions, renameActions);
 
   let renaming = false;
 
@@ -149,13 +162,14 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
   // warning text (backups included, unrecoverable) is always visible
   // rather than easy to click through without reading.
   const confirmBox = document.createElement("div");
-  confirmBox.className = "status-line";
+  confirmBox.className = "callout danger confirm-box";
   confirmBox.style.display = "none";
   const confirmText = document.createElement("p");
   const confirmActions = document.createElement("div");
   confirmActions.className = "row";
   const confirmDeleteButton = document.createElement("button");
   confirmDeleteButton.type = "button";
+  confirmDeleteButton.className = "danger";
   confirmDeleteButton.textContent = "Delete permanently";
   const cancelButton = document.createElement("button");
   cancelButton.type = "button";
@@ -210,6 +224,7 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
     const show = Boolean(state.appName);
     hint.style.display = show ? "none" : "";
     titleRow.style.display = show ? "" : "none";
+    appURLLine.style.display = show ? "" : "none";
     if (!show) {
       if (renaming) cancelRename();
       return;
@@ -238,27 +253,25 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
     uptime.style.display = up === null ? "none" : "";
     uptime.className = "game-uptime" + (over ? " game-uptime-over" : "");
     uptime.textContent =
-      up === null ? "" : over ? `⚠ Up ${formatDuration(up)} — over your ${limit}h limit` : `Up ${formatDuration(up)}`;
+      up === null ? "" : over ? `⚠ Up ${formatDuration(up)} · over the ${limit}h limit` : `Up ${formatDuration(up)}`;
     uptime.title = over
       ? "Still being billed. Tear it down in the Manage tab, or raise MAX_UPTIME_HOURS in Config."
       : status?.holocron
         ? "Time since the game's container was created on the home server. A redeploy doesn't reset it."
         : "Time since the droplet/app was created, per Digital Ocean. A redeploy doesn't reset it.";
 
-    const appURL = state.status?.appURL ?? "";
+    const appURL = state.loadingGame ? "" : state.status?.appURL ?? "";
     openAppButton.style.display = appURL ? "" : "none";
     appURLLine.textContent = appURL;
+    appURLLine.hidden = !appURL;
 
     // Both of these move or destroy games/APP_NAME while a script is reading
     // it. The Go side refuses when DO reports a live droplet/app, but early
     // in a deploy nothing exists yet, so that check would wave it through —
     // block on the run itself, which is the thing actually at risk.
     const busy = runningKind(state.appName) !== null;
-    renameButton.disabled = busy;
-    deleteButton.disabled = busy;
     const busyHint = busy ? "Not available while a deploy or teardown is running." : "";
-    renameButton.title = busyHint;
-    deleteButton.title = busyHint;
+    menu.setDisabled(busy, busyHint);
     title.onclick = busy ? null : () => startRename();
     title.style.cursor = busy ? "default" : "pointer";
     title.title = busy ? busyHint : "Click to rename";

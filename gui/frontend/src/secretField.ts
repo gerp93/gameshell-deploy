@@ -9,6 +9,8 @@
 
 import { IS_WEB, type SecretCheckResult } from "./api";
 import { secretPlace, secretsSourceLoaded } from "./secretsSource";
+import { iconButton, keyLabel } from "./ui";
+import { icon } from "./icons";
 
 let nextRadioGroupID = 0;
 
@@ -60,38 +62,74 @@ export function createSecretField(
   onSourceSelect?: () => void,
 ): SecretField {
   const wrap = document.createElement("div");
-  wrap.className = "field";
-  const label = document.createElement("label");
-  label.textContent = labelText;
+  wrap.className = "field secret-field";
+  const label = keyLabel(labelText);
+  // Where the value in the box came from, at a glance: Environment, Keychain,
+  // Typed, or Empty. The hint line underneath says the same in words.
+  const sourceTag = document.createElement("span");
+  sourceTag.className = "tag tag-neutral source-tag";
+  sourceTag.hidden = true;
+  const labelRow = document.createElement("div");
+  labelRow.className = "field-label-row";
+  labelRow.append(label, sourceTag);
   const input = document.createElement("input");
+  input.id = `secret-${nextRadioGroupID}`;
+  label.htmlFor = input.id;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("autocapitalize", "off");
   if (type === "password") input.type = "password";
+  // Show/hide for a password, so a pre-filled value can be checked by eye.
+  const inputRow = document.createElement("div");
+  inputRow.className = "input-with-action";
+  inputRow.append(input);
+  if (type === "password") {
+    const reveal = iconButton("eye", "Show value", "icon-button reveal-button");
+    reveal.onclick = () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      reveal.replaceChildren(icon(show ? "eyeOff" : "eye"));
+      reveal.title = show ? "Hide value" : "Show value";
+      reveal.setAttribute("aria-label", reveal.title);
+    };
+    inputRow.append(reveal);
+  }
+
+  function setSourceTag(kind: "env" | "keyring" | "both" | "typed" | "") {
+    const text = { env: "Environment", keyring: "Keychain", both: "Env = keychain", typed: "Typed", "": "" }[kind];
+    sourceTag.hidden = IS_WEB || !text;
+    sourceTag.textContent = text;
+    sourceTag.className = `tag source-tag ${kind === "typed" ? "tag-accent" : "tag-neutral"}`;
+  }
   // The web UI never takes a secret from the browser: the server reads its own
   // environment, and the field only shows whether a value is set there.
   if (IS_WEB) input.readOnly = true;
   // The web UI shows no field at all (nothing can be typed or revealed there):
   // webStatus below says whether the server has the secret and where to edit it.
-  if (IS_WEB) input.hidden = true;
+  if (IS_WEB) inputRow.hidden = true;
 
   const radioGroup = document.createElement("div");
-  radioGroup.className = "source-radio-group";
+  radioGroup.className = "source-radio-group segmented small";
+  radioGroup.setAttribute("role", "radiogroup");
+  radioGroup.setAttribute("aria-label", "Which saved value to use");
   radioGroup.hidden = true;
   const radioName = `secret-source-${nextRadioGroupID++}`;
 
   const envOption = document.createElement("label");
-  envOption.className = "source-radio-option";
+  envOption.className = "source-radio-option segment";
   const envRadio = document.createElement("input");
   envRadio.type = "radio";
   envRadio.name = radioName;
   envRadio.value = "env";
-  envOption.append(envRadio, document.createTextNode(" Environment variable"));
+  envOption.append(envRadio, document.createTextNode("Environment variable"));
 
   const keyringOption = document.createElement("label");
-  keyringOption.className = "source-radio-option";
+  keyringOption.className = "source-radio-option segment";
   const keyringRadio = document.createElement("input");
   keyringRadio.type = "radio";
   keyringRadio.name = radioName;
   keyringRadio.value = "keyring";
-  keyringOption.append(keyringRadio, document.createTextNode(" OS keychain"));
+  keyringOption.append(keyringRadio, document.createTextNode("OS keychain"));
 
   radioGroup.append(envOption, keyringOption);
 
@@ -200,6 +238,7 @@ export function createSecretField(
     keyringOption.hidden = false;
     radioGroup.hidden = !(lastEnvValue && lastKeyringValue && lastEnvValue !== lastKeyringValue);
     clearCheckResult();
+    setSourceTag(source);
     hint.textContent =
       source === "env"
         ? IS_WEB
@@ -236,6 +275,7 @@ export function createSecretField(
     hint.textContent = input.value
       ? 'Typed here — will be saved to the OS keychain if "Remember secrets" is checked.'
       : "";
+    setSourceTag(input.value ? "typed" : "");
     onInput();
   };
 
@@ -257,6 +297,7 @@ export function createSecretField(
       // the hint reads as if the keychain has nothing saved for this field.
       if (envValue && keyringValue) {
         hint.textContent = "Pre-filled — an environment variable and the OS keychain both hold this same value.";
+        setSourceTag("both");
       }
       onSourceSelect?.();
     } else if (IS_WEB) {
@@ -274,6 +315,7 @@ export function createSecretField(
     envOption.hidden = false;
     keyringOption.hidden = false;
     hint.textContent = "";
+    setSourceTag("");
     clearCheckResult();
   }
 
@@ -286,7 +328,7 @@ export function createSecretField(
       : "";
   }
 
-  wrap.append(label, input, radioGroup, hint, webStatus, checkRow);
+  wrap.append(labelRow, inputRow, radioGroup, hint, webStatus, checkRow);
   return {
     wrap,
     input,

@@ -5,14 +5,14 @@ import { state, notify, manageMode, manageSwitchAvailable } from "./state";
 // so only the selected one is shown rather than stacking them.
 export function createManageSwitch(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
-  el.className = "mode-switch";
+  el.className = "segmented mode-switch";
   el.setAttribute("role", "radiogroup");
   el.setAttribute("aria-label", "What to do with this deployment");
 
   const inputs = new Map<"redeploy" | "teardown", HTMLInputElement>();
   function option(value: "redeploy" | "teardown", text: string) {
     const label = document.createElement("label");
-    label.className = "mode-switch-option";
+    label.className = `segment mode-switch-option${value === "teardown" ? " danger" : ""}`;
     const input = document.createElement("input");
     input.type = "radio";
     input.name = "manage-mode";
@@ -23,10 +23,10 @@ export function createManageSwitch(): { el: HTMLElement; render: () => void } {
       notify();
     };
     inputs.set(value, input);
-    label.append(input, ` ${text}`);
+    label.append(input, text);
     return label;
   }
-  el.append(option("redeploy", "Redeploy new code"), option("teardown", "Teardown"));
+  el.append(option("redeploy", "Redeploy"), option("teardown", "Tear down"));
 
   function render() {
     el.style.display = manageSwitchAvailable() ? "" : "none";

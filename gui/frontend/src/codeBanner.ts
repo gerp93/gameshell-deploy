@@ -1,5 +1,6 @@
 import { currentCodeCheck, dismissCodeUpdate, isCodeUpdateDismissed } from "./codeCheck";
 import { state, notify, runningKind } from "./state";
+import { icon } from "./icons";
 
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
@@ -17,11 +18,11 @@ export function commitsText(commits: number): string {
 // Redeploy panel, where the details (and any destructive SQL) are shown.
 export function createCodeBanner(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
-  el.className = "code-banner";
+  el.className = "callout accent code-banner";
   el.style.display = "none";
 
   const text = document.createElement("div");
-  text.className = "code-banner-text";
+  text.className = "callout-text code-banner-text";
   const headline = document.createElement("strong");
   const detail = document.createElement("span");
   text.append(headline, detail);
@@ -47,7 +48,7 @@ export function createCodeBanner(): { el: HTMLElement; render: () => void } {
   };
   actions.append(reviewButton, dismissButton);
 
-  el.append(text, actions);
+  el.append(icon("info", "icon callout-icon"), text, actions);
 
   function render() {
     const result = currentCodeCheck();
@@ -60,7 +61,7 @@ export function createCodeBanner(): { el: HTMLElement; render: () => void } {
     el.style.display = show ? "" : "none";
     if (!show || !result) return;
 
-    headline.textContent = `New code available on ${result.branch}:`;
+    headline.textContent = `New code on ${result.branch}.`;
     const bits = [`${commitsText(result.commits)} (${shortSha(result.deployed)} → ${shortSha(result.latest)}) not deployed yet.`];
     if (result.destructiveSql.length > 0) {
       bits.push("Includes SQL that removes or rewrites data — review before redeploying.");

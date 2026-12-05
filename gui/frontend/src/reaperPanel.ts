@@ -80,11 +80,12 @@ function entryTable(entries: ReaperEntry[], empty: string): HTMLElement {
 
 export function createReaperPanel(): { el: HTMLElement } {
   const el = document.createElement("details");
-  el.className = "reaper-panel";
+  el.className = "section reaper-panel";
   el.hidden = true;
 
   const summary = document.createElement("summary");
   const body = document.createElement("div");
+  body.className = "section-body";
   el.append(summary, body);
 
   let timer: number | undefined;
@@ -93,8 +94,15 @@ export function createReaperPanel(): { el: HTMLElement } {
   function paint(s: ReaperStatus) {
     el.hidden = !s.enabled;
     if (!s.enabled) return;
-    summary.textContent = `DigitalOcean reaper — ${modeText(s)}`;
-    summary.className = s.mode === "delete" ? "reaper-delete" : "";
+    summary.replaceChildren();
+    const title = document.createElement("span");
+    title.className = "section-title";
+    title.textContent = "DigitalOcean reaper";
+    const mode = document.createElement("span");
+    mode.className = `tag ${s.mode === "delete" ? "tag-fail" : s.mode === "off" ? "tag-neutral" : "tag-accent"}`;
+    mode.textContent = modeText(s);
+    summary.append(title, mode);
+    summary.className = `section-head${s.mode === "delete" ? " reaper-delete" : ""}`;
     body.replaceChildren();
 
     const warn = document.createElement("p");

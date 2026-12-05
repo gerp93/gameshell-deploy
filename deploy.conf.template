@@ -60,10 +60,11 @@ GIT_UPSTREAM=
 # whose default is something else will silently deploy the wrong branch.
 GIT_BRANCH=
 
-# Optional droplet overrides (defaults shown).
+# Optional droplet overrides (defaults shown). The droplet size is not set here:
+# create.sh takes it from the price tier picked at deploy time (--tier), so a
+# DROPLET_SIZE line is ignored.
 DROPLET_REGION=nyc3
-DROPLET_IMAGE=centos-stream-9-x64
-DROPLET_SIZE=s-1vcpu-1gb-amd
+DROPLET_IMAGE=centos-stream-10-x64
 
 # Optional: how many hours this game should stay deployed. The GUI shows how
 # long it has been up and turns the tag red once it passes this, as a nudge to

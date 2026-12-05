@@ -18,8 +18,15 @@ export function createRunSummary(kind: RunKind): RunSummary {
 
   const params = document.createElement("dl");
   params.className = "run-summary-params";
+  // The settings the run was launched with: folded away by default, since the
+  // heading and the log are what you watch.
+  const details = document.createElement("details");
+  details.className = "run-summary-details";
+  const summary = document.createElement("summary");
+  summary.textContent = "Run settings";
+  details.append(summary, params);
 
-  el.append(heading, params);
+  el.append(heading, details);
 
   return {
     el,
@@ -31,6 +38,7 @@ export function createRunSummary(kind: RunKind): RunSummary {
       el.style.display = hasRun ? "" : "none";
       if (!hasRun) return;
 
+      details.hidden = (run.params ?? []).length === 0;
       if (run.running) {
         heading.textContent = `${verb.running}…`;
         heading.className = "run-summary-heading running";

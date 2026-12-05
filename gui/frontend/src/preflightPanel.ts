@@ -1,135 +1,153 @@
-import { runPreflightChecks } from "./api";
+import { runPreflightChecks, type PreflightResult } from "./api";
 import { state, notify } from "./state";
+import { button, el } from "./ui";
+import { icon } from "./icons";
 
-// A collapsible status bar rather than an always-expanded checklist — most
-// of the time every check passes and the detail is just noise; it expands
-// automatically the first time something fails, and stays collapsed
-// otherwise until clicked.
-export function createPreflightPanel(): { el: HTMLElement; render: () => void } {
-  const el = document.createElement("div");
-  el.className = "prereq-bar";
+// The prerequisite checks (doctl, gpg, ssh, WSL on Windows, and each game's
+// repos). Most of the time every check passes and the detail is just noise, so
+// the list lives in the System sheet; what is always on screen is the health
+// chip (createHealthChip) and, only while something fails, a banner above the
+// selected game (createPrereqBanner) that opens the list.
 
-  const summary = document.createElement("button");
-  summary.type = "button";
-  summary.className = "prereq-summary";
-  summary.onclick = () => {
-    state.prereqExpanded = !state.prereqExpanded;
-    render();
-  };
+export interface PreflightSummary {
+  status: "checking" | "ok" | "fail";
+  // Failing checks, tool-wide and per game together.
+  issues: number;
+  // Failing tool-wide checks only: these are what block deploying any game.
+  blocking: number;
+}
 
-  const list = document.createElement("div");
-  list.className = "prereq-list";
+// Failing per-game checks (see PreflightResult.games). Counted in the summary,
+// but never part of state.ts's preflightPassed(): one game's unreachable repo
+// must not stop the other games from deploying.
+function gameFailures(result: PreflightResult): number {
+  return (result.games ?? []).reduce((n, g) => n + g.checks.filter((c) => !c.ok).length, 0);
+}
 
-  const refreshButton = document.createElement("button");
-  refreshButton.type = "button";
-  refreshButton.className = "secondary";
-  refreshButton.textContent = "Re-check";
-  refreshButton.onclick = (e) => {
-    e.stopPropagation();
-    void refresh();
-  };
+export function preflightSummary(): PreflightSummary {
+  const result = state.preflight;
+  if (!result) return { status: "checking", issues: 0, blocking: 0 };
+  const blocking = result.wslBlocking ? 1 : result.checks.filter((c) => !c.ok).length;
+  const issues = blocking + (result.wslBlocking ? 0 : gameFailures(result));
+  return { status: issues === 0 ? "ok" : "fail", issues, blocking };
+}
 
-  el.append(summary, list);
+function issuesText(n: number): string {
+  return `${n} issue${n === 1 ? "" : "s"}`;
+}
+
+// The small "● All checks pass" / "● 2 issues" button. Opens the System sheet.
+export function createHealthChip(onOpen: () => void): { el: HTMLButtonElement; render: () => void } {
+  const chip = el("button", "health-chip");
+  chip.type = "button";
+  chip.dataset.action = "system";
+  const dot = el("span", "dot");
+  const text = el("span", "health-text");
+  chip.append(dot, text, icon("chevron", "icon chevron"));
+  chip.onclick = onOpen;
+  function render() {
+    const s = preflightSummary();
+    dot.className = `dot ${s.status === "ok" ? "ok" : s.status === "fail" ? "fail" : "pending"}`;
+    chip.classList.toggle("fail", s.status === "fail");
+    text.textContent = s.status === "checking" ? "Checking prerequisites…" : s.status === "ok" ? "All checks pass" : `Prerequisites: ${issuesText(s.issues)}`;
+    chip.title = "Prerequisites, server status and app settings";
+  }
+  render();
+  return { el: chip, render };
+}
+
+// Shown above the selected game while a tool-wide check fails, since that
+// blocks every Deploy/Redeploy/Teardown button below it.
+export function createPrereqBanner(onOpen: () => void): { el: HTMLElement; render: () => void } {
+  const banner = el("div", "callout danger prereq-banner");
+  banner.setAttribute("role", "alert");
+  const text = el("div", "callout-text");
+  const view = button("View checks", { variant: "secondary" });
+  view.onclick = onOpen;
+  banner.append(icon("alert", "icon callout-icon"), text, view);
+  function render() {
+    const s = preflightSummary();
+    banner.hidden = s.blocking === 0;
+    const strong = el("strong", undefined, `Prerequisites: ${issuesText(s.blocking)}.`);
+    text.replaceChildren(strong, document.createTextNode(" Deploying, redeploying and tearing down are blocked until they're fixed."));
+  }
+  render();
+  return { el: banner, render };
+}
+
+// The check list itself, for the System sheet.
+export function createPreflightPanel(): { el: HTMLElement; recheck: HTMLButtonElement; render: () => void } {
+  const list = el("div", "prereq-list");
+
+  const refreshButton = button("Re-check", { variant: "secondary", icon: "refresh" });
+  refreshButton.onclick = () => void refresh();
 
   // Games whose group the operator has expanded, kept across re-renders
   // (render() rebuilds the list from scratch each time).
   const openGames = new Set<string>();
 
   async function refresh() {
-    const result = await runPreflightChecks();
-    const hadFailure = state.preflight !== null && !allPassing(state.preflight);
-    state.preflight = result;
-    if (!hadFailure && !allPassing(result)) {
-      state.prereqExpanded = true;
+    refreshButton.disabled = true;
+    try {
+      state.preflight = await runPreflightChecks();
+    } finally {
+      refreshButton.disabled = false;
     }
     render();
     notify();
   }
 
-  function allPassing(result: NonNullable<typeof state.preflight>): boolean {
-    return !result.wslBlocking && result.checks.every((c) => c.ok) && gameFailures(result) === 0;
-  }
-
-  // Failing per-game checks (see PreflightResult.games). Counted in the
-  // summary, but never part of state.ts's preflightPassed() — one game's
-  // unreachable repo must not stop the other games from deploying.
-  function gameFailures(result: NonNullable<typeof state.preflight>): number {
-    return (result.games ?? []).reduce((n, g) => n + g.checks.filter((c) => !c.ok).length, 0);
-  }
-
   function render() {
     const result = state.preflight;
-    list.style.display = state.prereqExpanded ? "block" : "none";
-
+    list.replaceChildren();
     if (!result) {
-      summary.innerHTML = `Checking prerequisites…`;
+      list.append(el("p", "hint", "Checking prerequisites…"));
       return;
     }
 
-    const failing = result.wslBlocking ? 1 : result.checks.filter((c) => !c.ok).length + gameFailures(result);
-    const dotClass = failing === 0 ? "ok" : "fail";
-    const label = failing === 0 ? "Prerequisites OK" : `Prerequisites — ${failing} issue${failing > 1 ? "s" : ""}`;
-    const chevron = state.prereqExpanded ? "▾" : "▸";
-    summary.innerHTML = `<span class="dot ${dotClass}"></span> ${label} <span class="chevron">${chevron}</span>`;
-
-    list.innerHTML = "";
     if (result.wslBlocking) {
-      const row = document.createElement("div");
-      row.className = "check-row";
-      row.innerHTML = `<span class="fail">✗</span> <strong>WSL is required on Windows and was not found.</strong>`;
-      list.appendChild(row);
-      const detail = document.createElement("div");
-      detail.textContent = result.checks[0]?.detail ?? "";
-      list.appendChild(detail);
-      list.appendChild(refreshButton);
+      const row = checkRow({ name: "WSL", ok: false, detail: "WSL is required on Windows and was not found." });
+      list.append(row, el("p", "hint", result.checks[0]?.detail ?? ""));
       return;
     }
 
-    for (const check of result.checks) {
-      list.appendChild(checkRow(check));
-    }
+    const tools = el("div", "check-group");
+    for (const check of result.checks) tools.appendChild(checkRow(check));
+    list.appendChild(tools);
 
     // One expandable group per game, collapsed unless something in it failed
     // (or the operator opened it), so a long list of healthy repos stays quiet.
+    if ((result.games ?? []).length > 0) list.appendChild(el("h4", "subhead", "Game repositories"));
     for (const game of result.games ?? []) {
       const bad = game.checks.filter((c) => !c.ok).length;
-      const group = document.createElement("details");
-      group.className = "prereq-game";
+      const group = el("details", "prereq-game");
       group.open = bad > 0 || openGames.has(game.game);
       group.ontoggle = () => {
         if (group.open) openGames.add(game.game);
         else openGames.delete(game.game);
       };
-      const heading = document.createElement("summary");
-      const mark = document.createElement("span");
-      mark.className = bad === 0 ? "ok" : "fail";
-      mark.textContent = bad === 0 ? "✓" : "✗";
-      const name = document.createElement("strong");
-      name.textContent = game.game;
-      const note = document.createElement("span");
-      note.className = "prereq-game-note";
-      note.textContent = bad === 0 ? "repos reachable" : `${bad} repo problem${bad > 1 ? "s" : ""} — other games are unaffected`;
-      heading.append(mark, name, note);
+      const heading = el("summary");
+      heading.append(
+        el("span", `mark ${bad === 0 ? "ok" : "fail"}`, bad === 0 ? "✓" : "✗"),
+        el("strong", undefined, game.game),
+        el("span", "prereq-game-note", bad === 0 ? "repos reachable" : `${bad} repo problem${bad > 1 ? "s" : ""} — other games are unaffected`),
+      );
       group.appendChild(heading);
       for (const check of game.checks) group.appendChild(checkRow(check));
       list.appendChild(group);
     }
-    list.appendChild(refreshButton);
   }
 
   function checkRow(check: { name: string; ok: boolean; detail: string }): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "check-row";
-    const mark = document.createElement("span");
-    mark.className = check.ok ? "ok" : "fail";
-    mark.textContent = check.ok ? "✓" : "✗";
-    const name = document.createElement("strong");
-    name.textContent = check.name;
-    row.append(mark, name, ` — ${check.detail}`);
+    const row = el("div", `check-row ${check.ok ? "ok" : "fail"}`);
+    row.append(el("span", `mark ${check.ok ? "ok" : "fail"}`, check.ok ? "✓" : "✗"));
+    const text = el("div", "check-text");
+    text.append(el("strong", undefined, check.name), el("span", "check-detail", check.detail));
+    row.append(text);
     return row;
   }
 
   void refresh();
   render();
-  return { el, render };
+  return { el: list, recheck: refreshButton, render };
 }

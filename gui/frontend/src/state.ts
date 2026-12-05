@@ -19,7 +19,9 @@ export const state = {
   // above instead, which a deploy or teardown updates immediately.
   gameStatuses: [] as GameStatus[],
   activeTab: "action" as "config" | "action",
-  prereqExpanded: false,
+  // Which screen a phone shows: the games list, or the selected game (see
+  // localApp.ts). A wide window shows both side by side and ignores it.
+  view: "list" as "list" | "game",
   // true while chooseApp() is loading a newly-selected game's deploy.conf +
   // DO status — both hit disk/doctl and can take a couple of seconds.
   loadingGame: false,

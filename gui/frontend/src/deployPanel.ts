@@ -23,13 +23,15 @@ import { state, preflightPassed, isHolocronGame, isDeployed, isGameRunning, hasF
 import { createRunSummary } from "./runSummary";
 import { resolveExtraEnvNames } from "./extraEnv";
 import { createSecretField, type SecretField } from "./secretField";
+import { actionBar, choice, createOverrideMarker, el as make, fieldLabel, section } from "./ui";
+import { icon } from "./icons";
 
 export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   const el = document.createElement("div");
+  el.className = "panel deploy-panel";
   // Worded per target in render() below.
   const introHint = document.createElement("p");
-  introHint.className = "hint";
-  el.appendChild(introHint);
+  introHint.className = "panel-intro";
 
   // Target override: preselected from deploy.conf's TARGET, but the operator can
   // pick the other one for just this deploy. It goes to create.sh as --target and
@@ -38,12 +40,18 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   // Manage tab still follow the saved target, which the hint spells out.
   const targetWrap = document.createElement("div");
   targetWrap.className = "field";
-  const targetLabel = document.createElement("label");
-  targetLabel.textContent = "Target (where this deploy runs)";
   const targetSelect = document.createElement("select");
+  targetSelect.id = "deploy-target";
+  const targetLabel = fieldLabel("Deploy to", "", targetSelect.id);
+  const targetMarker = createOverrideMarker(() => {
+    targetSelect.value = savedTarget();
+    void render();
+  });
+  const targetLabelRow = make("div", "field-label-row");
+  targetLabelRow.append(targetLabel, targetMarker.el);
   for (const [value, text] of [
-    ["digitalocean", "Digital Ocean (app + database droplet)"],
-    ["holocron", "Home server (holocron: Docker, optional Tailscale Funnel)"],
+    ["digitalocean", "Digital Ocean"],
+    ["holocron", "Home server (Holocron)"],
   ]) {
     const opt = document.createElement("option");
     opt.value = value;
@@ -55,7 +63,8 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   targetHint.className = "hint";
   const targetStatus = document.createElement("div");
   targetStatus.className = "status-line";
-  targetWrap.append(targetLabel, targetSelect, targetHint, targetStatus);
+  targetStatus.className = "field-error";
+  targetWrap.append(targetLabelRow, targetSelect, targetHint, targetStatus);
   // The game + saved target the select was last preselected for, and the state
   // of the home-server ssh check (only run when the override picks the home
   // server for a game saved as Digital Ocean — the Prerequisites bar covers
@@ -86,9 +95,10 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   function renderTarget(): string {
     const override = targetOverride();
     const saved = savedTarget() === "holocron" ? "the home server" : "Digital Ocean";
+    targetMarker.set(override !== "", saved);
     targetHint.textContent = override
-      ? `This deploy only: deploy.conf is not changed and still says ${saved}. Redeploy, Teardown and the status on the Manage tab follow the saved target, so they won't see this deployment until you set TARGET in the Config tab and save.`
-      : `As saved in the Config tab (${saved}). Pick the other one to deploy there this time only — nothing is saved.`;
+      ? `deploy.conf still says ${saved}. Redeploy, Tear down and the status above keep following ${saved}, so they won't see this deployment until you change TARGET in Config.`
+      : "Pick the other destination to deploy there once, without changing Config.";
 
     let blocked = "";
     if (override === "holocron") {
@@ -113,11 +123,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
 
   const sshKeyWrap = document.createElement("div");
   sshKeyWrap.className = "field";
-  const sshKeyLabel = document.createElement("label");
-  sshKeyLabel.textContent = "SSH key";
-  const sshKeyRow = document.createElement("div");
-  sshKeyRow.className = "row";
   const sshKeySelect = document.createElement("select");
+  sshKeySelect.id = "deploy-ssh-key";
+  const sshKeyLabel = fieldLabel("SSH key", "", sshKeySelect.id);
+  const sshKeyRow = document.createElement("div");
+  sshKeyRow.className = "row nowrap";
   const refreshKeysButton = document.createElement("button");
   refreshKeysButton.type = "button";
   refreshKeysButton.className = "secondary";
@@ -136,33 +146,55 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   // rewrites deploy.conf — the Config tab is still where it's made permanent.
   const regionWrap = document.createElement("div");
   regionWrap.className = "field";
-  const regionLabel = document.createElement("label");
-  regionLabel.textContent = "Region";
+  const regionSelect = document.createElement("select");
+  regionSelect.id = "deploy-region";
+  const regionLabel = fieldLabel("Region", "", regionSelect.id);
+  const regionMarker = createOverrideMarker(() => {
+    regionSelect.value = configuredRegion();
+    renderRegionMarker();
+    void refreshTiers();
+  });
+  const regionLabelRow = make("div", "field-label-row");
+  regionLabelRow.append(regionLabel, regionMarker.el);
   const regionRow = document.createElement("div");
   regionRow.className = "row";
-  const regionSelect = document.createElement("select");
-  regionSelect.onchange = () => void refreshTiers();
+  regionSelect.onchange = () => {
+    renderRegionMarker();
+    void refreshTiers();
+  };
+  function configuredRegion(): string {
+    return state.deployConf?.dropletRegion?.trim() || "nyc3";
+  }
+  function renderRegionMarker() {
+    const loaded = regionSelect.options.length > 0;
+    regionMarker.el.hidden = !loaded;
+    regionMarker.set(loaded && regionSelect.value !== configuredRegion(), configuredRegion());
+  }
   regionRow.append(regionSelect);
   const regionStatus = document.createElement("div");
   regionStatus.className = "hint";
-  regionWrap.append(regionLabel, regionRow, regionStatus);
+  regionWrap.append(regionLabelRow, regionRow, regionStatus);
 
   const tierWrap = document.createElement("div");
   tierWrap.className = "field";
-  const tierLabel = document.createElement("label");
-  tierLabel.textContent = "Price tier";
+  const tierLabel = fieldLabel("Price tier");
   const tierLabelRow = document.createElement("div");
-  tierLabelRow.className = "row";
+  tierLabelRow.className = "field-label-row";
   const refreshTiersButton = document.createElement("button");
   refreshTiersButton.type = "button";
-  refreshTiersButton.className = "secondary";
-  refreshTiersButton.textContent = "Refresh";
+  refreshTiersButton.className = "link-button";
+  refreshTiersButton.append(icon("refresh"), document.createTextNode(" Refresh"));
   refreshTiersButton.onclick = () => void refreshRegions().then(refreshTiers);
   tierLabelRow.append(tierLabel, refreshTiersButton);
   const tierWrapper = document.createElement("div");
+  tierWrapper.className = "choice-list";
+  tierWrapper.setAttribute("role", "radiogroup");
+  tierWrapper.setAttribute("aria-label", "Price tier");
+  const tierLabels = new Map<string, string>();
   const tierStatus = document.createElement("div");
   tierStatus.className = "hint";
   let tierInputs: HTMLInputElement[] = [];
+  let whyNot: HTMLElement | null = null;
   // Tiers are region-specific (create.sh checks deploy.conf's
   // DROPLET_REGION), so they're refetched whenever the selected game
   // changes rather than kept static — see refreshTiers()/render() below.
@@ -272,7 +304,6 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     extraEnvFields.clear();
     extraEnvWrap.style.display = names.length ? "" : "none";
     clearTestSummary();
-    extraEnvWrap.appendChild(testAllRow);
     for (const name of names) {
       // Editing a key (or switching its source) makes the last summary stale.
       const field = createSecretField(
@@ -386,21 +417,23 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   const rememberWrap = document.createElement("div");
   rememberWrap.className = "field desktop-only"; // there is no keychain on the web server
   const rememberLabel = document.createElement("label");
-  rememberLabel.className = "extra-env-check";
+  rememberLabel.className = "switch";
   const rememberCheck = document.createElement("input");
   rememberCheck.type = "checkbox";
-  rememberLabel.append(rememberCheck, document.createTextNode(" Remember secrets on this computer"));
+  rememberCheck.setAttribute("role", "switch");
+  rememberLabel.append(rememberCheck, make("span", "switch-track"), make("span", "switch-text", "Remember secrets on this computer"));
   const rememberHint = document.createElement("p");
   rememberHint.className = "hint";
   rememberHint.textContent =
-    "Empty fields are filled from your environment (DEPLOY_SQL_USER, extra API keys, GPG_PASSPHRASE) if set — including WSL on Windows — or from the OS keychain if you've saved one here before; if both have a value and they differ, pick which one to use. Check the box to save what you type or pick here, in the OS keychain, not in the repo or deploy.conf.";
+    "Saved in the OS keychain when you deploy — never in the repo or deploy.conf. Empty fields are filled from environment variables (WSL included) or the keychain; where both hold different values, pick one.";
   const rememberStatus = document.createElement("div");
   rememberStatus.className = "status-line";
   const forgetButton = document.createElement("button");
   forgetButton.type = "button";
-  forgetButton.className = "secondary";
+  forgetButton.className = "link-button danger desktop-only";
   forgetButton.textContent = "Forget saved secrets";
-  rememberWrap.append(rememberLabel, rememberHint, rememberStatus, forgetButton);
+  rememberWrap.className = "field remember-box desktop-only";
+  rememberWrap.append(rememberLabel, rememberHint, rememberStatus);
 
   void loadSettings().then((s) => {
     rememberCheck.checked = Boolean(s.rememberSecrets);
@@ -439,7 +472,8 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   openBackupsButton.onclick = () => void openBackupsFolder(state.opsDir, state.appName);
 
   const deployButton = document.createElement("button");
-  deployButton.textContent = "Deploy";
+  deployButton.className = "primary-action";
+  deployButton.append(icon("rocket"), document.createTextNode("Deploy"));
 
   // create.sh can run for several games at once (see scriptrunner.go) — this
   // pane just re-points at whichever game is currently selected; a game
@@ -560,7 +594,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
         ["Droplet image", conf?.dropletImage || "default"] as [string, string],
         ["SSH key", sshKeyName] as [string, string],
         ["Region", regionSelect.value] as [string, string],
-        ["Price tier", tierInputs.find((i) => i.checked)?.parentElement?.textContent?.trim() ?? tier] as [string, string],
+        ["Price tier", tierLabels.get(tier) ?? tier] as [string, string],
       ]),
       ["Restore backup", restoring],
       ...doOnly([
@@ -601,9 +635,17 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   credsGrid.className = "field-grid";
   credsGrid.append(sqlUserField.wrap, sqlPasswordField.wrap, gpgPassphraseField.wrap);
 
-  const actionRow = document.createElement("div");
-  actionRow.className = "row";
-  actionRow.append(openBackupsButton, deployButton);
+  const bar = actionBar();
+  bar.status.append(targetStatusMirror(), backupWarning, checkStatus);
+  bar.buttons.append(openBackupsButton, deployButton);
+  const actionRow = bar.el;
+
+  // Why Deploy is greyed out, when nothing else on screen says so.
+  function targetStatusMirror(): HTMLElement {
+    const hint = make("div", "status-line deploy-why");
+    whyNot = hint;
+    return hint;
+  }
 
   // Shown instead of the form once a failed deploy has been torn down — see
   // the "resolved" case in render() below. Clearing the run here is an
@@ -612,7 +654,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   // log — until the operator has actually looked at it and is ready to
   // fill in a fresh attempt.
   const startNewRow = document.createElement("div");
-  startNewRow.className = "row";
+  startNewRow.className = "row start-new";
   const startNewButton = document.createElement("button");
   startNewButton.type = "button";
   startNewButton.className = "secondary";
@@ -628,23 +670,21 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   // Everything the operator fills in — hidden while a run is in flight, so
   // switching back to a deploying game shows its progress rather than an
   // inert form implying it hasn't started.
-  const formParts = [targetWrap, sshKeyWrap, regionWrap, tierWrap, credsGrid, extraEnvWrap, rememberWrap, backupWarning, checkStatus, actionRow];
+  const whereSection = section("Destination");
+  const dropletGrid = make("div", "field-grid");
+  dropletGrid.append(regionWrap, sshKeyWrap);
+  whereSection.body.append(targetWrap, dropletGrid, tierWrap);
+  const credsSection = section("Credentials", "Used for this run only, unless you choose to remember them.");
+  credsSection.actions.append(forgetButton);
+  credsSection.body.append(credsGrid, rememberWrap);
+  const keysSection = section("App secrets", "The EXTRA_ENV_VARS from Config, handed to the game.");
+  keysSection.actions.append(testAllRow);
+  keysSection.body.append(extraEnvWrap);
+  extraEnvWrap.className = "field-grid";
 
-  el.append(
-    targetWrap,
-    sshKeyWrap,
-    regionWrap,
-    tierWrap,
-    credsGrid,
-    extraEnvWrap,
-    rememberWrap,
-    backupWarning,
-    checkStatus,
-    actionRow,
-    startNewRow,
-    runSummary.el,
-    logPane.el,
-  );
+  const formParts = [introHint, whereSection.el, credsSection.el, keysSection.el, actionRow];
+
+  el.append(introHint, whereSection.el, credsSection.el, keysSection.el, actionRow, startNewRow, runSummary.el, logPane.el);
 
   async function refreshKeys() {
     if (!state.opsDir) return;
@@ -715,10 +755,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     }
 
     regionSelect.value = configured;
+    renderRegionMarker();
     if (configuredIsAvailable) {
       regionStatus.textContent = "";
     } else if (regions.length > 0) {
-      regionStatus.textContent = `deploy.conf's region (${configured}) doesn't offer any of these droplet sizes. Pick another region above to deploy there this time, or set DROPLET_REGION in the Config tab to change it permanently.`;
+      regionStatus.textContent = `${configured} (from deploy.conf) doesn't sell these droplet sizes. Pick another region to deploy there this time, or change DROPLET_REGION in Config.`;
     } else {
       clearTiers();
       tierStatus.textContent = "";
@@ -763,20 +804,12 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
 
     clearTiers();
     for (const tier of tiers) {
-      const label = document.createElement("label");
-      label.style.fontWeight = "normal";
-      label.style.textTransform = "none";
-      label.style.display = "block";
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = "tier";
-      input.value = String(tier.number);
-      input.checked = String(tier.number) === previouslyChecked;
-      input.onchange = () => void render();
-      tierInputs.push(input);
-      label.appendChild(input);
-      label.append(` ${tier.number}) ${tier.label}`);
-      tierWrapper.appendChild(label);
+      const option = choice("tier", String(tier.number), `Tier ${tier.number}`, tier.label);
+      option.input.checked = String(tier.number) === previouslyChecked;
+      option.input.onchange = () => void render();
+      tierInputs.push(option.input);
+      tierLabels.set(String(tier.number), `${tier.number}) ${tier.label}`);
+      tierWrapper.appendChild(option.el);
     }
     const region = regionSelect.value || state.deployConf?.dropletRegion?.trim() || "nyc3 (default)";
     tierStatus.textContent =
@@ -834,8 +867,9 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     syncTarget();
     const holocron = deployHolocron();
     introHint.textContent = holocron
-      ? "Builds this game on the home server and starts it, restoring the latest backup if one exists. It stays private until you turn Funnel on (Manage tab)."
-      : "Creates the droplet + app for this game, restoring the latest backup if one exists.";
+      ? "Builds the game on the home server and starts it, restoring the latest backup if there is one. It stays private until you turn on Funnel."
+      : "Creates a database droplet and an App Platform app for this game, restoring the latest backup.";
+    whereSection.desc.textContent = holocron ? "Runs in Docker on the home server, next to its shared database." : "A droplet for the database and an App Platform app for the game.";
     logPane.showGame(state.appName);
     runSummary.render(state.appName, { running: "Deploying", done: "Deployed" });
     rebuildExtraEnvFields();
@@ -850,6 +884,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     const resolved = failedCreate && !deployed;
     const hideForm = running || (deployed && !failedCreate) || resolved;
     for (const part of formParts) part.style.display = hideForm ? "none" : "";
+    if (!hideForm && extraEnvFields.size === 0) keysSection.el.style.display = "none";
     // The droplet/DigitalOcean fields don't apply to a home-server game.
     if (!hideForm && holocron) {
       sshKeyWrap.style.display = "none";
@@ -878,19 +913,27 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     el.dataset.disabled = !hideForm && !ready ? "true" : "false";
     const targetBlocked = hideForm ? "" : renderTarget();
     deployButton.disabled = !ready || running || !formFilled() || targetBlocked !== "";
+    if (whyNot) {
+      whyNot.textContent =
+        !hideForm && ready && !running && targetBlocked === "" && !formFilled()
+          ? holocron
+            ? "Fill in every app secret to deploy."
+            : "Choose a price tier and SSH key, and fill in the SQL user, password and app secrets to deploy."
+          : "";
+    }
 
     if (hideForm) return;
     if (!state.deployConfFound) {
       backupWarning.textContent = "Fill in the Config tab before deploying.";
     } else if (!preflightPassed()) {
-      backupWarning.textContent = "Fix the failing Prerequisites checks above before deploying.";
+      backupWarning.textContent = "Blocked by a failing prerequisite check (see the banner above).";
     } else {
       const ok = await hasBackups(state.opsDir, state.appName);
       backupWarning.textContent = ok
         ? ""
         : holocron
-          ? "No backups/*.gpg found for this game — a fresh, empty database will be created."
-          : "No backups/*.gpg found for this game — deploy will fail without one.";
+          ? "No backup found — the game starts with a fresh, empty database."
+          : "No backup found (backups/*.gpg) — the game starts with a fresh, empty database.";
     }
   }
 
