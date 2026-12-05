@@ -1086,10 +1086,35 @@ func (a *App) webExtraEnv(opsDir, game string) []scriptrunner.ExtraEnvVar {
 	return out
 }
 
+// RunStart is the "run:start" event: a create, delete or redeploy has begun.
+// Every open window (a phone and the desktop app watching the same deploy
+// server) switches the game to "running" on it, not on the run's first log
+// line, which can be a minute away. Params are the non-secret settings the run
+// was launched with, as label/value pairs, for the "Run settings" list.
+type RunStart struct {
+	Kind    string      `json:"kind"`
+	AppName string      `json:"appName"`
+	Params  [][2]string `json:"params"`
+}
+
+// emitStart announces a run. params never hold secret values: the frontend
+// sends only "set"/"not set" for those, and in web mode the run's secrets are
+// blanked out of them too.
+func (a *App) emitStart(kind, appName string, params [][2]string, emit emitter) {
+	clean := make([][2]string, 0, len(params))
+	for _, p := range params {
+		if emit.redact != nil {
+			p = [2]string{emit.redact(p[0]), emit.redact(p[1])}
+		}
+		clean = append(clean, p)
+	}
+	a.opts.Emit("run:start", RunStart{Kind: kind, AppName: appName, Params: clean})
+}
+
 // RunCreate starts create.sh in the background and returns immediately;
 // progress and the final result arrive as "create:log" / "create:exit"
-// events (see scriptrunner.RunCreate).
-func (a *App) RunCreate(req scriptrunner.CreateRequest) {
+// events (see scriptrunner.RunCreate), after a "run:start" event.
+func (a *App) RunCreate(req scriptrunner.CreateRequest, params [][2]string) {
 	var values []string
 	if err := a.checkApp(req.AppName); err != nil {
 		a.emitterFor().EmitExit("create:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
@@ -1107,6 +1132,7 @@ func (a *App) RunCreate(req scriptrunner.CreateRequest) {
 		}
 	}
 	emit := a.emitterFor(values...)
+	a.emitStart("create", req.AppName, params, emit)
 	go func() {
 		req.Target = strings.TrimSpace(req.Target)
 		env, err := a.scriptEnvForTarget(req.OpsDir, req.AppName, req.Target)
@@ -1121,8 +1147,8 @@ func (a *App) RunCreate(req scriptrunner.CreateRequest) {
 
 // RunDelete starts delete.sh in the background and returns immediately;
 // progress and the final result arrive as "delete:log" / "delete:exit"
-// events (see scriptrunner.RunDelete).
-func (a *App) RunDelete(req scriptrunner.DeleteRequest) {
+// events (see scriptrunner.RunDelete), after a "run:start" event.
+func (a *App) RunDelete(req scriptrunner.DeleteRequest, params [][2]string) {
 	var values []string
 	if err := a.checkApp(req.AppName); err != nil {
 		a.emitterFor().EmitExit("delete:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
@@ -1134,6 +1160,7 @@ func (a *App) RunDelete(req scriptrunner.DeleteRequest) {
 		values = append(values, req.GPGPassphrase)
 	}
 	emit := a.emitterFor(values...)
+	a.emitStart("delete", req.AppName, params, emit)
 	go func() {
 		env, err := a.scriptEnvFor(req.OpsDir, req.AppName)
 		if err != nil {
@@ -1147,8 +1174,8 @@ func (a *App) RunDelete(req scriptrunner.DeleteRequest) {
 
 // RunRedeploy starts redeploy.sh in the background and returns immediately;
 // progress and the final result arrive as "redeploy:log" / "redeploy:exit"
-// events (see scriptrunner.RunRedeploy).
-func (a *App) RunRedeploy(req scriptrunner.RedeployRequest) {
+// events (see scriptrunner.RunRedeploy), after a "run:start" event.
+func (a *App) RunRedeploy(req scriptrunner.RedeployRequest, params [][2]string) {
 	var values []string
 	if err := a.checkApp(req.AppName); err != nil {
 		a.emitterFor().EmitExit("redeploy:exit", scriptrunner.ExitInfo{AppName: req.AppName, Code: -1, Err: err.Error()})
@@ -1160,6 +1187,7 @@ func (a *App) RunRedeploy(req scriptrunner.RedeployRequest) {
 		values = append(values, req.GPGPassphrase)
 	}
 	emit := a.emitterFor(values...)
+	a.emitStart("redeploy", req.AppName, params, emit)
 	go func() {
 		env, err := a.scriptEnvFor(req.OpsDir, req.AppName)
 		if err != nil {

@@ -250,7 +250,9 @@ export function createGameHeader(): { el: HTMLElement; render: () => void } {
     const up = uptimeMs(status);
     const limit = maxUptimeHours(state.deployConf?.maxUptimeHours);
     const over = isOverLimit(up, limit);
-    uptime.style.display = up === null ? "none" : "";
+    // Mid deploy or teardown the clock describes a half-made (or half-gone)
+    // droplet, not a running game; a redeploy leaves it meaningful.
+    uptime.style.display = up === null || running === "create" || running === "delete" ? "none" : "";
     uptime.className = "game-uptime" + (over ? " game-uptime-over" : "");
     uptime.textContent =
       up === null ? "" : over ? `⚠ Up ${formatDuration(up)} · over the ${limit}h limit` : `Up ${formatDuration(up)}`;

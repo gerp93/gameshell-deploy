@@ -90,9 +90,9 @@ func TestWebRefusesAppsOffTheListAtEveryEntryPoint(t *testing.T) {
 
 	// The three script starters report the refusal as the run's result and never
 	// start a script (that would also fail loudly: the ops dir holds stubs).
-	scoped.RunCreate(scriptrunner.CreateRequest{AppName: "evil"})
-	scoped.RunDelete(scriptrunner.DeleteRequest{AppName: "evil"})
-	scoped.RunRedeploy(scriptrunner.RedeployRequest{AppName: "evil"})
+	scoped.RunCreate(scriptrunner.CreateRequest{AppName: "evil"}, nil)
+	scoped.RunDelete(scriptrunner.DeleteRequest{AppName: "evil"}, nil)
+	scoped.RunRedeploy(scriptrunner.RedeployRequest{AppName: "evil"}, nil)
 	got := ex.list()
 	if len(got) != 3 {
 		t.Fatalf("exit events = %v", got)
@@ -189,7 +189,7 @@ func TestDesktopUsesTheSameList(t *testing.T) {
 			t.Errorf("desktop accepted %q", name)
 		}
 	}
-	desktop.RunCreate(scriptrunner.CreateRequest{AppName: "evil", OpsDir: ops})
+	desktop.RunCreate(scriptrunner.CreateRequest{AppName: "evil", OpsDir: ops}, nil)
 	if got := ex.list(); len(got) != 1 || !strings.Contains(got[0], "allowed-apps") {
 		t.Errorf("events = %v", got)
 	}

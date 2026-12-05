@@ -464,9 +464,16 @@ export const runFunnel = (opsDir: string, game: string, action: "on" | "off" | "
 export const listGameStatuses = (opsDir: string, games: string[]): Promise<GameStatus[]> =>
   Backend.ListGameStatuses(opsDir, games) as Promise<GameStatus[]>;
 
-export const runCreate = (req: CreateRequest): Promise<void> => Backend.RunCreate(req as never);
-export const runDelete = (req: DeleteRequest): Promise<void> => Backend.RunDelete(req as never);
-export const runRedeploy = (req: RedeployRequest): Promise<void> => Backend.RunRedeploy(req as never);
+// params: the run's non-secret settings as label/value pairs. The backend
+// passes them on in the "run:start" event, so every window watching the same
+// deploy server shows them, not only the one that pressed the button.
+export type RunParams = Array<[string, string]>;
+export const runCreate = (req: CreateRequest, params: RunParams): Promise<void> =>
+  Backend.RunCreate(req as never, params as never);
+export const runDelete = (req: DeleteRequest, params: RunParams): Promise<void> =>
+  Backend.RunDelete(req as never, params as never);
+export const runRedeploy = (req: RedeployRequest, params: RunParams): Promise<void> =>
+  Backend.RunRedeploy(req as never, params as never);
 export const checkRedeploy = (opsDir: string, appName: string): Promise<RedeployCheck> =>
   Backend.CheckRedeploy(opsDir, appName) as Promise<RedeployCheck>;
 export const cancelRun = (appName: string): Promise<boolean> => Backend.CancelRun(appName);
@@ -487,4 +494,37 @@ export function onLog(event: "create:log" | "delete:log" | "redeploy:log", handl
 
 export function onExit(event: "create:exit" | "delete:exit" | "redeploy:exit", handler: (info: ExitInfo) => void): void {
   EventsOn(event, handler);
+}
+
+export type RunKindName = "create" | "delete" | "redeploy";
+
+/** A create, delete or redeploy started, from this window or any other. */
+export interface RunStartInfo {
+  kind: RunKindName;
+  appName: string;
+  params: RunParams | null;
+}
+
+export function onRunStart(handler: (info: RunStartInfo) => void): void {
+  EventsOn("run:start", handler);
+}
+
+/** One game's latest run of one kind, as the deploy server remembers it. */
+export interface RunSnapshot {
+  kind: RunKindName;
+  appName: string;
+  running: boolean;
+  lines: LogLine[];
+  exit?: { code: number; err?: string };
+  params?: RunParams | null;
+}
+
+/**
+ * Web mode only: the server's runs, sent first on every fresh connection
+ * (a page load, or a reconnect it can't resume), so a phone opened mid-deploy
+ * shows the deploy at once. The desktop app runs its own scripts and never
+ * gets one.
+ */
+export function onRunsSnapshot(handler: (runs: RunSnapshot[]) => void): void {
+  EventsOn("runs:snapshot", handler);
 }

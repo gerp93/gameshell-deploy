@@ -9,6 +9,10 @@
    themes.css; everything here is derived from those tokens.
    ======================================================================== */
 
+:root[data-theme] {
+  --accent-text: var(--text);
+}
+
 :root {
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -29,6 +33,11 @@
   --r-lg: 14px;
   --header-h: 56px;
   --tint-accent: rgba(var(--accent-rgb), 0.12);
+  /* The accent as a text or dot colour. The default themes' accent reads well
+     as text; most Visual Assault themes' accent is a fill colour (Neon's is a
+     near-black purple) that vanishes as text, so there it is the theme's own
+     text colour, which every theme makes readable. */
+  --accent-text: var(--accent);
   --tint-ok: rgba(var(--ok-rgb), 0.14);
   --tint-fail: rgba(var(--fail-rgb), 0.12);
   --tint-muted: rgba(var(--text-muted-rgb), 0.14);
@@ -206,7 +215,7 @@ button.primary-action {
   gap: 0.25rem;
   font-size: 0.86rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   border-radius: var(--r-sm);
   padding: 0.15rem 0.3rem;
@@ -443,7 +452,7 @@ button.primary-action {
 .tag-accent,
 .tag-override {
   background: var(--tint-accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tag-override {
@@ -572,7 +581,7 @@ button.primary-action {
 }
 
 .mode-banner .callout-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .mode-banner-text {
@@ -650,7 +659,7 @@ button.primary-action {
 }
 
 .scope-segment.active .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The active server's connection state (set by remoteApp.ts). */
@@ -881,7 +890,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
 }
 
 .game-item-tag-busy {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .game-item-tag-over,
@@ -917,7 +926,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
 }
 
 .status-busy {
-  background: var(--accent);
+  background: var(--accent-text);
   box-shadow: 0 0 0 3px var(--tint-accent);
   animation: pulse 1.2s ease-in-out infinite;
 }
@@ -1044,7 +1053,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
 
 .pill-busy {
   background: var(--tint-accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pill-busy::before {
@@ -1123,7 +1132,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
   margin-bottom: var(--s3);
   border-radius: 16px;
   background: var(--tint-accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .empty-state-mark .icon {
@@ -1177,7 +1186,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
 }
 
 .callout.accent .callout-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .callout.danger,
@@ -1259,7 +1268,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-text);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
@@ -1723,7 +1732,7 @@ html[data-link="connecting"] .scope-segment.active:not(.fallback)::after {
 }
 
 .run-summary-heading.running {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .run-summary-heading.running::before {
