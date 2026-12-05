@@ -11,7 +11,7 @@ record() { echo "$OPS/games/$APP/deployed-to"; }
 # A normal Digital Ocean deploy (sfo3 sells every tier, one key, nothing exists yet).
 setup_do_deploy() {
 	need jq
-	write_conf 'DROPLET_REGION=sfo3' "$@"
+	write_conf 'DROPLET_REGION=sfo3'
 	stub_do_happy
 	with_sql_secrets
 }
