@@ -35,6 +35,13 @@ jobs:
             bash -n "$f"
           done
 
+      # Runs the scripts against stand-ins for doctl/ssh/git (tests/README.md), so a
+      # change to what they do shows up here without touching a cloud account.
+      - name: Test the scripts
+        run: |
+          shellcheck -x -S warning tests/*.sh tests/stubs/stub
+          bash tests/run.sh
+
       - name: Typecheck and build the frontend
         working-directory: gui/frontend
         run: |

@@ -270,19 +270,20 @@ the triggering push has a real, reviewable diff.
 
 ## Verify changes
 
-The bash tooling has no test suite (it is operational tooling against a real cloud
-account); `gui/` has Go tests (`go test` over every package except the Wails
-root one, which needs GTK on Linux) and a frontend typecheck/build (`npm run
-build` in `gui/frontend`), both run by [ci.yml](.github/workflows/ci.yml) on
-every pull request. Verify the scripts by:
-- Reading `create.sh`/`delete.sh` end-to-end after any `sed`/template change
+`gui/` has Go tests (`go test` over every package except the Wails root one, which
+needs GTK on Linux) and a frontend typecheck/build (`npm run build` in
+`gui/frontend`). The bash scripts have their own suite: `./tests/run.sh` (in WSL on
+Windows; see [tests/README.md](tests/README.md)) runs the real scripts against
+stand-ins for `doctl`/`ssh`/`git` and checks the calls they make, the files they
+render and each way they stop. [ci.yml](.github/workflows/ci.yml) runs all of it on
+every pull request. Run the script tests after any change to the scripts, and add or
+update a test for the behavior you change. They cannot show how DigitalOcean or the
+Holocron box really respond, so also:
+- Read `create.sh`/`delete.sh` end-to-end after any `sed`/template change
   — a broken placeholder substitution fails silently (produces a spec with a
-  literal `REPLACE_X` in it) rather than erroring.
-- A dry run against `templates/setup.sh` / `templates/spec.yaml`: render them
-  locally with the same `sed` calls the script uses and inspect the output
-  for any leftover `REPLACE_` token before trusting a real `doctl apps
-  create`/`droplet create` call.
+  literal `REPLACE_X` in it) rather than erroring. (The tests catch a leftover
+  `REPLACE_` token in the rendered spec and setup script.)
 - If you can safely afford it, an actual `create.sh`/`delete.sh` run against
   a throwaway `deploy.conf` is the real test — this tooling's failure mode is
   "half-created cloud resources," so prefer verifying against a real (if
-  disposable) DO account over trusting a read-through alone.
+  disposable) DO account over trusting the stubbed tests alone.
