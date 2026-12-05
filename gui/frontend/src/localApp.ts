@@ -1,7 +1,7 @@
 import { IS_WEB, getConnection, openOpsDir, selectScope } from "./api";
 import { createAppControls } from "./appControls";
 import { createAppHeader } from "./appHeader";
-import { createHealthChip, createPreflightPanel, createPrereqBanner } from "./preflightPanel";
+import { createPreflightPanel, createPrereqBanner } from "./preflightPanel";
 import { createSecretsPanel } from "./secretsPanel";
 import { createReaperPanel } from "./reaperPanel";
 import { createAppPanel, refreshAllStatuses, statusesStale } from "./appPanel";
@@ -52,6 +52,7 @@ const system = createSystemSheet({
   ],
 });
 const openSystem = () => system.open();
+const openChecks = () => system.open("checks");
 
 // --- header ------------------------------------------------------------------
 
@@ -60,7 +61,7 @@ const openSystem = () => system.open();
 const { versionLabel, updateButton } = createAppControls();
 const headerTheme = createThemeSwitcher();
 for (const node of [headerTheme, versionLabel, updateButton]) node.classList.add("wide-only");
-const settingsButton = iconButton("settings", "System and settings");
+const settingsButton = iconButton("settings", "Settings");
 settingsButton.dataset.action = "system";
 settingsButton.onclick = openSystem;
 const header = createAppHeader([headerTheme, versionLabel, updateButton, settingsButton]);
@@ -99,15 +100,14 @@ if (!IS_WEB) {
 
 const layout = el("div", "app-layout");
 
-const healthChip = createHealthChip(openSystem);
-const sidebar = createAppPanel([healthChip.el, createSpendBadge()]);
+const sidebar = createAppPanel([createSpendBadge()], system.nav);
 
 const main = el("main", "main-content");
 const mainInner = el("div", "main-inner");
 main.append(mainInner);
 
 const gameHeader = createGameHeader();
-const prereqBanner = createPrereqBanner(openSystem);
+const prereqBanner = createPrereqBanner(openChecks);
 const configForm = createConfigForm();
 const deploy = createDeployPanel();
 const teardown = createTeardownPanel();
@@ -198,7 +198,7 @@ function render(): void {
   layout.classList.toggle("has-game", Boolean(state.appName));
   loadingSpinner.style.display = state.loadingGame ? "flex" : "none";
   tabs.el.style.display = state.appName && !state.loadingGame ? "" : "none";
-  healthChip.render();
+  system.render();
   prereqBanner.el.style.display = state.appName ? "" : "none";
   prereqBanner.render();
   if (!state.appName) prereqBanner.el.hidden = true;

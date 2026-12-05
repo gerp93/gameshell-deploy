@@ -138,7 +138,7 @@ export async function refreshGames(clearSelectionIfGone = false): Promise<void> 
 // games/ with a "New game" form. Selecting a game loads its deploy.conf and DO
 // status; the main content area (see localApp.ts) reacts to state.appName
 // changing. On a phone this is the first screen, and picking a game opens it.
-export function createAppPanel(statusNodes: HTMLElement[]): { el: HTMLElement; render: () => void } {
+export function createAppPanel(statusNodes: HTMLElement[], footer?: HTMLElement): { el: HTMLElement; render: () => void } {
   const el = document.createElement("aside");
   el.className = "sidebar";
   el.setAttribute("aria-label", "Games");
@@ -212,6 +212,8 @@ export function createAppPanel(statusNodes: HTMLElement[]): { el: HTMLElement; r
   errorBox.className = "sidebar-error";
 
   el.append(statusBlock, headingRow, newWrap, list, errorBox);
+  // The Settings rows (systemSheet.ts), kept at the foot of the list.
+  if (footer) el.append(footer);
 
   function renderList() {
     list.innerHTML = "";
