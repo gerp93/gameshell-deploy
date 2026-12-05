@@ -369,14 +369,18 @@ func TestEventsStreamAndReplay(t *testing.T) {
 		return
 	}
 
-	// A fresh page load sees only what happens from now on.
+	// A fresh page load gets the runs snapshot (unnumbered), then only what
+	// happens from now on.
 	resp, sc := open("")
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("content type %q", ct)
 	}
-	sc.Scan() // the "retry:" line: by now the stream is registered
-	hub.Publish("create:log", map[string]string{"text": "live"})
 	id, name, data := readEvent(sc)
+	if name != SnapshotEvent || id != "" {
+		t.Errorf("fresh stream should start with the snapshot, got id=%s name=%s data=%s", id, name, data)
+	}
+	hub.Publish("create:log", map[string]string{"text": "live"})
+	id, name, data = readEvent(sc)
 	if name != "create:log" || id != "2" || !strings.Contains(data, "live") {
 		t.Errorf("fresh stream got id=%s name=%s data=%s", id, name, data)
 	}
@@ -397,6 +401,14 @@ func TestEventsStreamAndReplay(t *testing.T) {
 	_ = json.Unmarshal([]byte(data), &exit)
 	if id != "3" || name != "create:exit" || exit.AppName != "g" {
 		t.Errorf("replay second = %s %s %s", id, name, data)
+	}
+
+	// A last id the hub cannot resume from (the server restarted) is treated
+	// as a fresh page load.
+	resp3, sc3 := open("999")
+	defer resp3.Body.Close()
+	if _, name, _ := readEvent(sc3); name != SnapshotEvent {
+		t.Errorf("unresumable id should get the snapshot, got %s", name)
 	}
 
 	// Events need a login, like everything else.
@@ -438,5 +450,66 @@ func TestManifestIsServedWithItsType(t *testing.T) {
 	rec := do(srv, "GET", "/manifest.webmanifest", "", withLogin(nil))
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/manifest+json") {
 		t.Errorf("manifest: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestHubRunSnapshot(t *testing.T) {
+	hub := NewHub()
+	hub.Publish("run:start", map[string]any{"kind": "create", "appName": "g", "params": [][2]string{{"Region", "nyc3"}}})
+	hub.Publish("create:log", map[string]string{"appName": "g", "stream": "stdout", "text": "Creating Droplet..."})
+	hub.Publish("delete:exit", map[string]any{"appName": "h", "code": 1, "err": "boom"})
+	hub.Publish("manage-servers", map[string]string{"appName": "ignored"})
+
+	replay, _, cancel := hub.Subscribe(0, true)
+	cancel()
+	if len(replay) != 1 || replay[0].Name != SnapshotEvent || replay[0].ID != 0 {
+		t.Fatalf("fresh subscribe = %+v", replay)
+	}
+	var runs []RunState
+	if err := json.Unmarshal(replay[0].Data, &runs); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	g, h := runs[0], runs[1]
+	if g.Kind != "create" || g.AppName != "g" || !g.Running || len(g.Lines) != 1 || g.Exit != nil || !strings.Contains(string(g.Params), "nyc3") {
+		t.Errorf("create run = %+v", g)
+	}
+	if h.Kind != "delete" || h.Running || h.Exit == nil || h.Exit.Code != 1 || h.Exit.Err != "boom" {
+		t.Errorf("delete run = %+v", h)
+	}
+
+	// A new start of the same kind replaces the old run's log and result.
+	hub.Publish("create:exit", map[string]any{"appName": "g", "code": 0})
+	hub.Publish("run:start", map[string]any{"kind": "create", "appName": "g"})
+	replay, _, cancel = hub.Subscribe(0, true)
+	cancel()
+	_ = json.Unmarshal(replay[0].Data, &runs)
+	if !runs[0].Running || len(runs[0].Lines) != 0 || runs[0].Exit != nil {
+		t.Errorf("restarted run = %+v", runs[0])
+	}
+
+	// A successful teardown drops the deploy's history; a new deploy drops the
+	// teardown's.
+	hub.Publish("create:exit", map[string]any{"appName": "g", "code": 0})
+	hub.Publish("run:start", map[string]any{"kind": "delete", "appName": "g"})
+	hub.Publish("delete:exit", map[string]any{"appName": "g", "code": 0})
+	replay, _, cancel = hub.Subscribe(0, true)
+	cancel()
+	_ = json.Unmarshal(replay[0].Data, &runs)
+	for _, r := range runs {
+		if r.AppName == "g" && r.Kind == "create" {
+			t.Errorf("create history should be gone after a teardown: %+v", runs)
+		}
+	}
+	hub.Publish("run:start", map[string]any{"kind": "create", "appName": "g"})
+	replay, _, cancel = hub.Subscribe(0, true)
+	cancel()
+	_ = json.Unmarshal(replay[0].Data, &runs)
+	for _, r := range runs {
+		if r.AppName == "g" && r.Kind == "delete" {
+			t.Errorf("delete history should be gone after a new deploy: %+v", runs)
+		}
 	}
 }

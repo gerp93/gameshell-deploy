@@ -229,7 +229,7 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
       backup,
       sshKeyName: backup === "yes" && !isHolocronGame() ? sshKeyName : "",
       gpgPassphrase,
-    });
+    }, run.params ?? []);
   };
 
   const backupLabelYes = yesChoice.el;

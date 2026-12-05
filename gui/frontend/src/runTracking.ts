@@ -1,5 +1,5 @@
-import { onLog, onExit, type ExitInfo, type LogLine } from "./api";
-import { appendGameRunLine, getGameRun, notify } from "./state";
+import { onLog, onExit, onRunStart, onRunsSnapshot, type ExitInfo, type LogLine } from "./api";
+import { appendGameRunLine, clearGameRun, getGameRun, notify, replaceGameRuns } from "./state";
 
 // Routes create:log/create:exit and delete:log/delete:exit events into
 // per-game state (see state.ts's GameRun) so multiple games' runs can be in
@@ -56,4 +56,23 @@ export function initRunTracking(): void {
   wireKind("create:log", "create:exit", "create");
   wireKind("delete:log", "delete:exit", "delete");
   wireKind("redeploy:log", "redeploy:exit", "redeploy");
+
+  // A run started, here or in another window on the same deploy server: show
+  // it as running right away, with what it was started with, and drop the
+  // history it replaces — the same as the panel that started it does (a new
+  // deploy also makes the last teardown's output stale).
+  onRunStart((info) => {
+    clearGameRun(info.kind, info.appName);
+    if (info.kind === "create") clearGameRun("delete", info.appName);
+    const run = getGameRun(info.kind, info.appName);
+    run.running = true;
+    if (info.params && info.params.length > 0) run.params = info.params;
+    notify();
+  });
+
+  // Web mode: on connecting, take the server's word for every game's runs.
+  onRunsSnapshot((runs) => {
+    replaceGameRuns(runs);
+    notify();
+  });
 }

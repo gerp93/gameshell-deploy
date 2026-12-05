@@ -382,7 +382,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	write := func(ev Event) bool {
-		_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Name, ev.Data)
+		var err error
+		if ev.ID == 0 {
+			// Not a numbered event (the runs snapshot): no id, so a reconnect
+			// still resumes from the last real one.
+			_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Name, ev.Data)
+		} else {
+			_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Name, ev.Data)
+		}
 		return err == nil
 	}
 	for _, ev := range replay {

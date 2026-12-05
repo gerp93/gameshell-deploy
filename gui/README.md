@@ -360,6 +360,16 @@ runs on a bare Linux server. It serves the same `frontend/` and calls the same
 `frontend/src/api.ts`: Wails bindings on desktop, `POST api/<Method>` and a
 Server-Sent Events stream in the browser).
 
+The server, not the browser, is the record of what is running. Every window on
+it (a phone, a laptop browser, the desktop app showing it) sees the same thing:
+a run announces itself with a `run:start` event (with its non-secret "Run
+settings"), and a page that connects fresh, or reconnects after the server
+restarted, first gets a `runs:snapshot` event holding each game's latest
+deploy, teardown and redeploy: whether it is running, its log so far and how it
+ended (`web/hub.go`). That history is kept in memory only, so it is gone after
+a restart; the log of the last run of each kind is still in
+`games/APP/last-*.log`.
+
 Each release publishes `gameshell-deploy-web-linux-amd64` (+ `.sha256`), and
 `gameshell-deploy-scripts.tar.gz` (+ `.sha256`) with the scripts it drives
 (`create.sh`, `delete.sh`, `redeploy.sh`, `funnel.sh`, `targets/`, `templates/`,

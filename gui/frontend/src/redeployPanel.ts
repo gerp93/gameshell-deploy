@@ -319,7 +319,7 @@ export function createRedeployPanel(): { el: HTMLElement; render: () => void } {
       sshKeyName: backup === "yes" && !isHolocronGame() ? sshKeyName : "",
       gpgPassphrase,
       forceRebuild,
-    });
+    }, run.params ?? []);
   };
 
   // Hidden while a redeploy is in flight, like the other panels: a run you

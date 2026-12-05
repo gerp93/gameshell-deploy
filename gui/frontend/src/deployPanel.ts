@@ -628,7 +628,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
       sqlPassword,
       gpgPassphrase,
       extraEnv,
-    });
+    }, run.params ?? []);
   };
 
   const credsGrid = document.createElement("div");

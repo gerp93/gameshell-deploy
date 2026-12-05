@@ -105,6 +105,23 @@ export function clearGameRun(kind: RunKind, appName: string): void {
   run.params = undefined;
 }
 
+// Replaces every game's run history with what the deploy server reports (see
+// api.ts's onRunsSnapshot): it, not this window, is the record of what ran.
+export function replaceGameRuns(
+  runs: Array<{ kind: RunKind; appName: string; running: boolean; lines: LogLine[]; exit?: { code: number; err?: string }; params?: Array<[string, string]> | null }>,
+): void {
+  for (const map of Object.values(gameRuns)) map.clear();
+  for (const r of runs) {
+    if (!gameRuns[r.kind]) continue;
+    gameRuns[r.kind].set(r.appName, {
+      running: r.running,
+      lines: r.lines.slice(-MAX_LOG_LINES),
+      lastExit: r.exit ? { code: r.exit.code, err: r.exit.err } : undefined,
+      params: r.params ?? undefined,
+    });
+  }
+}
+
 export function isGameRunning(kind: RunKind, appName: string): boolean {
   return getGameRun(kind, appName).running;
 }
