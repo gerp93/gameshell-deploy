@@ -261,7 +261,7 @@ setup_holocron() {
 #   badtail  over 1 KiB but does not end with the trailer (a dump cut off mid-way)
 make_dump() {
 	case "$1" in
-		good) cp "$TESTS_DIR/fixtures/good-dump.sql" "$T/dump.sql" ;;
+		good) cp "$TESTS_DIR/fixtures/good-dump.txt" "$T/dump.sql" ;;
 		empty) : >"$T/dump.sql" ;;
 		small) printf 'x
 -- Dump completed on 2026-12-05
