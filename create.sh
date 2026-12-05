@@ -82,6 +82,9 @@ OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/common.sh
 source "$OPS_DIR/lib/common.sh"
 
+# shellcheck source=lib/git.sh
+source "$OPS_DIR/lib/git.sh"
+
 # Prints DigitalOcean SSH key names whose key also exists on this machine,
 # either as ~/.ssh/*.pub or loaded in ssh-agent. Matches by MD5 fingerprint
 # (via ssh-keygen -lf), not by the raw public-key blob: doctl's
@@ -490,19 +493,7 @@ fi
 
 GIT_REPO_URL="https://github.com/$GIT_REPO.git"
 
-echo "----------------------------------------"
-if [[ -z "$GIT_BRANCH" ]]; then
-	GIT_BRANCH=$(git ls-remote --symref "$GIT_REPO_URL" HEAD | sed -n 's#^ref: refs/heads/\(.*\)\tHEAD$#\1#p')
-	: "${GIT_BRANCH:?could not determine the default branch of $GIT_REPO — set GIT_BRANCH in deploy.conf}"
-	echo "Deploying Branch: $GIT_BRANCH (default branch of $GIT_REPO)"
-else
-	if ! git ls-remote --exit-code --heads "$GIT_REPO_URL" "$GIT_BRANCH" >/dev/null 2>&1; then
-		echo "Branch not found in $GIT_REPO: $GIT_BRANCH"
-		echo "Fix GIT_BRANCH in games/$APP_NAME_ARG/deploy.conf (leave it blank to use the repo's default branch)."
-		exit 1
-	fi
-	echo "Deploying Branch: $GIT_BRANCH (from deploy.conf)"
-fi
+gsd_resolve_branch
 
 ################################################################################
 # get latest database backup (optional)
@@ -555,41 +546,10 @@ if [[ -n "$GIT_UPSTREAM" && "$GIT_UPSTREAM" != "$GIT_REPO" ]]; then
 	echo "----------------------------------------"
 	echo "Checking Fork Sync ($GIT_REPO vs $GIT_UPSTREAM, branch $GIT_BRANCH)..."
 
-	GIT_UPSTREAM_URL="https://github.com/$GIT_UPSTREAM.git"
-
 	SYNC_DIR=$(mktemp -d)
 	trap 'rm -rf "$SYNC_DIR"; rm -f "$SETUP_SCRIPT_PATH" "$APP_SPEC_PATH"' EXIT
-	(
-		cd "$SYNC_DIR"
-		git init -q
-
-		# Syncs the branch being deployed, resolved above — syncing one
-		# branch while deploying another would push commits nobody is about
-		# to run, and leave the deployed branch stale.
-		git fetch -q "$GIT_REPO_URL" "$GIT_BRANCH":origin-head
-		git fetch -q "$GIT_UPSTREAM_URL" "$GIT_BRANCH":upstream-head
-
-		COMMITS_TO_PUSH=$(git log origin-head..upstream-head --oneline)
-		if [[ -z "$COMMITS_TO_PUSH" ]]; then
-			echo "Fork is up to date with upstream."
-		else
-			echo "The following commits will be pushed from $GIT_UPSTREAM to $GIT_REPO:"
-			echo "$COMMITS_TO_PUSH"
-			if [[ "$AUTO_YES" -eq 1 ]]; then
-				echo "Auto-confirming push (--yes)"
-				git push "$GIT_REPO_URL" upstream-head:"$GIT_BRANCH"
-			else
-				read -p "Do you want to continue with the push? (y/N): " CONFIRM_PUSH
-				if [[ "$CONFIRM_PUSH" =~ ^[Yy]$ ]]; then
-					git push "$GIT_REPO_URL" upstream-head:"$GIT_BRANCH"
-				else
-					echo "Push cancelled by user. Exiting script."
-					exit 1
-				fi
-			fi
-			echo "Fork Synced"
-		fi
-	)
+	( cd "$SYNC_DIR" && git init -q )
+	gsd_sync_fork "$SYNC_DIR"
 fi
 
 ################################################################################

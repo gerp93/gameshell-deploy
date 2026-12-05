@@ -189,7 +189,10 @@ copy-paste: the check for new commits on this checkout
 (`gsd_check_checkout_freshness`), loading `deploy.conf` (`gsd_load_config`) and
 the two gpg calls (`gsd_gpg_encrypt`/`gsd_gpg_decrypt`, the only place `gpg` is
 called for the DigitalOcean path, so the `GPG_PASSPHRASE` branch below can't be
-skipped). Files in `lib/` are sourced, never run; they define functions and do
+skipped). `lib/backup.sh` has the droplet-backup steps `delete.sh` and
+`redeploy.sh` share (finding the local ssh identity, the dump over ssh, the
+five dump checks) and `lib/git.sh` the branch resolution and fork sync
+`create.sh` and `redeploy.sh` share. Files in `lib/` are sourced, never run; they define functions and do
 nothing else, and know no game. A new shared step goes there, not into another
 copy. A new folder of scripts must also be added to the lists that package
 them (`auto-release.yml`, `cut-release.yml`, `ci.yml`, `release-web.yml`,
@@ -236,8 +239,8 @@ copy (`tests/lib.sh`).
   trailer before it's trusted and GPG-encrypted. Keep all five checks if you
   touch that block — each one catches a different failure mode (SSH hiccup,
   disk full, truncated transfer, wrong DB name, mid-dump crash).
-  `redeploy.sh` carries its own copy of this block (the scripts share no
-  code), so a change to the checks or the dump command belongs in both.
+  The block lives in `lib/backup.sh` (`gsd_validate_dump`, `gsd_do_fetch_dump`),
+  shared by `delete.sh` and `redeploy.sh`, so a change belongs there once.
 - `mariadb-dump` output is piped through `sed -e 's/DEFINER[ ]*=[ ]*[^*]*\*/\*/'`
   to strip `DEFINER=` clauses before the file is trusted — restoring a dump
   with a stale `DEFINER` onto a fresh droplet (no matching MariaDB user yet)

@@ -65,6 +65,11 @@ OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/common.sh
 source "$OPS_DIR/lib/common.sh"
 
+# shellcheck source=lib/git.sh
+source "$OPS_DIR/lib/git.sh"
+# shellcheck source=lib/backup.sh
+source "$OPS_DIR/lib/backup.sh"
+
 # Refuse an app that is not on the allowed-apps list before anything else happens,
 # even the remote checks below (the arguments are only parsed further down, so the
 # app is picked out here the same way: the last non-option argument). The check
@@ -193,19 +198,7 @@ echo "Found App: $APP_NAME ($APP_ID)"
 # whatever branch the app spec was created with; this is the branch this
 # script syncs and scans, so it should match what create.sh deployed.
 
-echo "----------------------------------------"
-if [[ -z "$GIT_BRANCH" ]]; then
-	GIT_BRANCH=$(git ls-remote --symref "$GIT_REPO_URL" HEAD | sed -n 's#^ref: refs/heads/\(.*\)\tHEAD$#\1#p')
-	: "${GIT_BRANCH:?could not determine the default branch of $GIT_REPO — set GIT_BRANCH in deploy.conf}"
-	echo "Deploying Branch: $GIT_BRANCH (default branch of $GIT_REPO)"
-else
-	if ! git ls-remote --exit-code --heads "$GIT_REPO_URL" "$GIT_BRANCH" >/dev/null 2>&1; then
-		echo "Branch not found in $GIT_REPO: $GIT_BRANCH"
-		echo "Fix GIT_BRANCH in games/$APP_NAME_ARG/deploy.conf (leave it blank to use the repo's default branch)."
-		exit 1
-	fi
-	echo "Deploying Branch: $GIT_BRANCH (from deploy.conf)"
-fi
+gsd_resolve_branch
 
 ################################################################################
 # what is deployed vs. what is out there
@@ -314,32 +307,7 @@ if [[ -n "$GIT_UPSTREAM_URL" ]]; then
 	echo "----------------------------------------"
 	echo "Checking Fork Sync ($GIT_REPO vs $GIT_UPSTREAM, branch $GIT_BRANCH)..."
 
-	(
-		cd "$WORK_DIR"
-		git fetch -q "$GIT_REPO_URL" "$GIT_BRANCH":origin-head
-		git fetch -q "$GIT_UPSTREAM_URL" "$GIT_BRANCH":upstream-head
-
-		COMMITS_TO_PUSH=$(git log origin-head..upstream-head --oneline)
-		if [[ -z "$COMMITS_TO_PUSH" ]]; then
-			echo "Fork is up to date with upstream."
-		else
-			echo "The following commits will be pushed from $GIT_UPSTREAM to $GIT_REPO:"
-			echo "$COMMITS_TO_PUSH"
-			if [[ "$AUTO_YES" -eq 1 ]]; then
-				echo "Auto-confirming push (--yes)"
-				git push "$GIT_REPO_URL" upstream-head:"$GIT_BRANCH"
-			else
-				read -p "Do you want to continue with the push? (y/N): " CONFIRM_PUSH
-				if [[ "$CONFIRM_PUSH" =~ ^[Yy]$ ]]; then
-					git push "$GIT_REPO_URL" upstream-head:"$GIT_BRANCH"
-				else
-					echo "Push cancelled by user. Exiting script."
-					exit 1
-				fi
-			fi
-			echo "Fork Synced"
-		fi
-	)
+	gsd_sync_fork "$WORK_DIR"
 fi
 
 ################################################################################
@@ -407,104 +375,7 @@ else
 		exit 1
 	fi
 
-	# Same name-resolution loop as create.sh/delete.sh: substring first, exact
-	# name if more than one DigitalOcean key matches. Loops only when
-	# SSH_KEY_NAME_FLAG is unset — --ssh-key is how the GUI drives this, and a
-	# retry loop there would hang waiting on stdin that never comes.
-	while true; do
-		if [[ -n "$SSH_KEY_NAME_FLAG" ]]; then
-			SSH_KEY_NAME="$SSH_KEY_NAME_FLAG"
-			echo "SSH Key Name: $SSH_KEY_NAME (from --ssh-key)"
-		else
-			echo "Which of the following SSH Keys was attached to the database droplet?"
-			echo "(Only keys that also exist on this computer — ~/.ssh or ssh-agent — are listed.)"
-			LOCAL_DO_KEYS=$("$OPS_DIR/create.sh" --list-ssh-keys)
-			if [[ -z "$LOCAL_DO_KEYS" ]]; then
-				echo "No DigitalOcean SSH keys match a key on this machine."
-				echo "Add this PC's public key to the droplet (and the DigitalOcean account), or re-run with --backup=no."
-				exit 1
-			fi
-			printf '%s\n' "$LOCAL_DO_KEYS"
-			read -p "SSH Key Name: " SSH_KEY_NAME
-		fi
-		if [[ -z "$SSH_KEY_NAME" ]]; then
-			echo "SSH Key Name not provided"
-			exit 1
-		fi
-
-		# grep -c exits 1 (a "failure" under set -e) when it counts zero
-		# matches, even though it prints "0" correctly — every grep -c here is
-		# `|| true`'d so a zero count is reported, not treated as a
-		# script-aborting error.
-		SSH_KEY_MATCHES=$(doctl compute ssh-key list --format=ID,Name --no-header | grep "$SSH_KEY_NAME" || true)
-		SSH_KEY_MATCH_COUNT=$(printf '%s\n' "$SSH_KEY_MATCHES" | grep -c '.' || true)
-		if [[ "$SSH_KEY_MATCH_COUNT" -eq 0 ]]; then
-			echo "SSH Key ID not found"
-			[[ -n "$SSH_KEY_NAME_FLAG" ]] && exit 1
-			continue
-		elif [[ "$SSH_KEY_MATCH_COUNT" -eq 1 ]]; then
-			SSH_KEY_ID=$(printf '%s\n' "$SSH_KEY_MATCHES" | cut -d ' ' -f 1)
-			SSH_KEY_RESOLVED_NAME=$(printf '%s\n' "$SSH_KEY_MATCHES" | awk '{print $2}')
-			break
-		fi
-
-		# SSH_KEY_NAME matched more than one key as a substring (e.g. "foo"
-		# also matching "foo-bar") — only proceed if exactly one match is the
-		# exact name typed. Otherwise we'd pick an arbitrary ID (or mash
-		# several together) and pin ssh to the wrong local identity.
-		SSH_KEY_EXACT=$(printf '%s\n' "$SSH_KEY_MATCHES" | awk -v name="$SSH_KEY_NAME" '$2 == name')
-		SSH_KEY_EXACT_COUNT=$(printf '%s\n' "$SSH_KEY_EXACT" | grep -c '.' || true)
-		if [[ "$SSH_KEY_EXACT_COUNT" -eq 1 ]]; then
-			SSH_KEY_ID=$(printf '%s\n' "$SSH_KEY_EXACT" | cut -d ' ' -f 1)
-			SSH_KEY_RESOLVED_NAME=$(printf '%s\n' "$SSH_KEY_EXACT" | awk '{print $2}')
-			break
-		fi
-
-		echo "\"$SSH_KEY_NAME\" matches more than one SSH key:"
-		printf '%s\n' "$SSH_KEY_MATCHES"
-		if [[ -n "$SSH_KEY_NAME_FLAG" ]]; then
-			echo "Be more specific with --ssh-key."
-			exit 1
-		fi
-		echo "Type one of the names above exactly."
-	done
-
-	if ! "$OPS_DIR/create.sh" --list-ssh-keys | grep -qxF "$SSH_KEY_RESOLVED_NAME"; then
-		echo "DigitalOcean SSH key \"$SSH_KEY_RESOLVED_NAME\" is not on this machine (no matching ~/.ssh/*.pub or ssh-agent identity)."
-		echo "Copy the private key here, or re-run with --backup=no."
-		exit 1
-	fi
-
-	# Pin ssh/scp to the local identity that matches this DigitalOcean public
-	# key. ssh will otherwise try every key in the agent; with two similar
-	# names that can exhaust MaxAuthTries before the one actually on the
-	# droplet is offered. Prefer a matching ~/.ssh private key; if the private
-	# key is only in the agent, a tempfile of the public key is enough for
-	# OpenSSH to select it.
-	SSH_KEY_PUB=$(doctl compute ssh-key get "$SSH_KEY_ID" --format=PublicKey --no-header)
-	SSH_KEY_BLOB=$(printf '%s\n' "$SSH_KEY_PUB" | awk '{print $2}')
-	if [[ -z "$SSH_KEY_BLOB" ]]; then
-		echo "Could not read public key for SSH key ID $SSH_KEY_ID"
-		exit 1
-	fi
-	SSH_IDENTITY=""
-	for pub in "$HOME"/.ssh/*.pub; do
-		[[ -f "$pub" ]] || continue
-		if [[ "$(awk '{print $2}' "$pub")" == "$SSH_KEY_BLOB" ]]; then
-			ident="${pub%.pub}"
-			if [[ -f "$ident" ]]; then
-				SSH_IDENTITY="$ident"
-				break
-			fi
-		fi
-	done
-	if [[ -z "$SSH_IDENTITY" ]]; then
-		SSH_IDENTITY_TEMP=$(mktemp)
-		printf '%s\n' "$SSH_KEY_PUB" > "$SSH_IDENTITY_TEMP"
-		chmod 600 "$SSH_IDENTITY_TEMP"
-		SSH_IDENTITY="$SSH_IDENTITY_TEMP"
-	fi
-	echo "Using SSH identity $SSH_IDENTITY"
+	gsd_do_resolve_ssh_identity "re-run with --backup=no"
 
 	echo "----------------------------------------"
 	echo "Backing Up Database..."
@@ -518,56 +389,12 @@ else
 		exit 1
 	fi
 
-	# BatchMode so a missing key fails immediately instead of hanging on a
-	# password prompt the GUI has no TTY to answer. IdentitiesOnly so
-	# ssh-agent cannot offer a different similarly-named key first.
-	SSH_OPTS=(
-		-o BatchMode=yes
-		-o StrictHostKeyChecking=no
-		-o IdentitiesOnly=yes
-		-i "$SSH_IDENTITY"
-	)
 	# Unlike delete.sh the database is live here (the app is still serving),
 	# so --single-transaction takes a consistent InnoDB snapshot instead of
 	# read-locking every table and stalling the game while the dump runs.
-	set +e
-	ssh "${SSH_OPTS[@]}" root@"$DROPLET_IP" "mariadb-dump --single-transaction --order-by-primary $DB_NAME | sed -e 's/DEFINER[ ]*=[ ]*[^*]*\*/\*/' > /root/backup.sql"
-	SSH_STATUS=$?
-	set -e
-	if [ "$SSH_STATUS" -ne 0 ]; then
-		echo "SSH to root@$DROPLET_IP failed (exit $SSH_STATUS) with DigitalOcean key \"$SSH_KEY_NAME\"."
-		echo "Use the same SSH key that was attached when the droplet was created."
-		echo "Nothing was deployed. Re-run with --backup=no to redeploy without a backup."
-		exit 1
-	fi
-	scp "${SSH_OPTS[@]}" root@"$DROPLET_IP":/root/backup.sql "$BACKUP_SQL_PATH" >/dev/null 2>&1
+	gsd_do_fetch_dump "$DROPLET_IP" "--single-transaction" "Nothing was deployed. Re-run with --backup=no to redeploy without a backup."
 
-	if [ ! -f "$BACKUP_SQL_PATH" ]; then
-		echo "Backup failed: backup file not found"
-		exit 1
-	fi
-
-	if [ ! -s "$BACKUP_SQL_PATH" ]; then
-		echo "Backup failed: backup file is empty"
-		exit 1
-	fi
-
-	if find "$BACKUP_SQL_PATH" -mmin +1 -print -quit | grep -q .; then
-		echo "Backup failed: backup file is older than 1 minute"
-		exit 1
-	fi
-
-	BACKUP_SQL_SIZE=$(stat -c%s "$BACKUP_SQL_PATH")
-	if (( BACKUP_SQL_SIZE < 1024 )); then
-		echo "Backup failed: backup file is too small"
-		exit 1
-	fi
-
-	BACKUP_SQL_LAST_LINE=$(tail -n 1 "$BACKUP_SQL_PATH")
-	if ! [[ "$BACKUP_SQL_LAST_LINE" =~ ^"-- Dump completed on " ]]; then
-		echo "Backup failed: backup file does not appear to be valid"
-		exit 1
-	fi
+	gsd_validate_dump "$BACKUP_SQL_PATH"
 
 	BACKUP_GPG_PATH="$BACKUP_SQL_PATH".gpg
 	rm -f "$BACKUP_GPG_PATH"
