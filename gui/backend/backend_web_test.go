@@ -19,7 +19,7 @@ import (
 func webApp(t *testing.T, env map[string]string) (*App, string) {
 	t.Helper()
 	ops := t.TempDir()
-	for _, rel := range []string{"create.sh", "delete.sh", "templates/setup.sh", "templates/spec.yaml", "deploy.conf.template"} {
+	for _, rel := range []string{"create.sh", "delete.sh", "lib/common.sh", "targets/digitalocean.sh", "templates/setup.sh", "templates/spec.yaml", "deploy.conf.template"} {
 		p := filepath.Join(ops, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -213,7 +213,7 @@ func TestWebRejectsUnsafeGameNames(t *testing.T) {
 		}
 	}
 	// And nothing was created or removed outside games/.
-	if entries, _ := os.ReadDir(ops); len(entries) != 4 {
+	if entries, _ := os.ReadDir(ops); len(entries) != 6 {
 		t.Errorf("ops dir changed: %d entries", len(entries))
 	}
 }

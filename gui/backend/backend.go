@@ -309,6 +309,8 @@ func ValidateOpsDir(dir string) error {
 	required := []string{
 		"create.sh",
 		"delete.sh",
+		filepath.Join("lib", "common.sh"),
+		filepath.Join("targets", "digitalocean.sh"),
 		filepath.Join("templates", "setup.sh"),
 		filepath.Join("templates", "spec.yaml"),
 		filepath.Join("deploy.conf.template"),
