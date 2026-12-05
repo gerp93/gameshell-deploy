@@ -167,10 +167,12 @@ export function notify(): void {
   for (const l of listeners) l();
 }
 
-// True when the selected game runs on the home server (TARGET=holocron) rather
-// than DigitalOcean, which decides which Deploy/Manage fields make sense.
+// True when the selected game runs on the home server rather than DigitalOcean,
+// which decides which Deploy/Manage fields make sense: where it was deployed to
+// (games/APP/deployed-to) if known, else deploy.conf's TARGET.
 export function isHolocronGame(): boolean {
-  return state.deployConf?.target === "holocron";
+  const conf = state.deployConf;
+  return (conf?.deployedTo || conf?.target) === "holocron";
 }
 
 export function preflightPassed(): boolean {

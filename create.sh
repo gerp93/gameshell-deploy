@@ -192,6 +192,16 @@ TARGET="${TARGET:-digitalocean}"
 if [[ -n "$TARGET_FLAG" ]]; then
 	TARGET="$TARGET_FLAG"
 fi
+# A game that is recorded as deployed to the other target must be torn down
+# there first, or delete/redeploy would lose track of one of the two copies.
+if [ "$QUERY_ONLY" -eq 0 ]; then
+	RECORDED_TARGET=$(gsd_read_deployment)
+	if [[ -n "$RECORDED_TARGET" && "$RECORDED_TARGET" != "$TARGET" ]]; then
+		echo "$APP_NAME is already deployed to $RECORDED_TARGET (recorded in $GAME_CONFIG_DIR/deployed-to), not $TARGET."
+		echo "Tear it down there first (./delete.sh $APP_NAME_ARG), or delete that file if the record is wrong."
+		exit 1
+	fi
+fi
 if [[ "$TARGET" == "holocron" ]]; then
 	# shellcheck source=targets/holocron.sh
 	source "$OPS_DIR/targets/holocron.sh"

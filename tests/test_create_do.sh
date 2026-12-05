@@ -88,9 +88,9 @@ test_region_and_image_come_from_config_and_the_flag_wins_for_region() {
 test_the_tracked_templates_and_config_are_never_modified() {
 	setup_deploy
 	local before after
-	before=$(cd "$OPS" && find templates games -type f -exec cksum {} + | sort)
+	before=$(cd "$OPS" && find templates games -type f ! -name deployed-to -exec cksum {} + | sort)
 	deploy
-	after=$(cd "$OPS" && find templates games -type f -exec cksum {} + | sort)
+	after=$(cd "$OPS" && find templates games -type f ! -name deployed-to -exec cksum {} + | sort)
 	assert_eq "$after" "$before" "templates/ and games/ unchanged"
 }
 

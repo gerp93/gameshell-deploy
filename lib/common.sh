@@ -12,7 +12,7 @@
 ################################################################################
 # check for new commits on this checkout's remote (never pulls automatically)
 #
-# This is gameshell-deploy's own git history, not the game's — bug fixes and
+# This is gameshell-deploy's own git history, not the game's â€” bug fixes and
 # behavior changes land here too, so a stale checkout can run with outdated
 # logic. Only warns and confirms; never fetches destructively or merges.
 
@@ -117,5 +117,53 @@ gsd_gpg_encrypt() {
 		gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 -c --output "$1" "$2" 3<<< "$GPG_PASSPHRASE"
 	else
 		gpg -c --output "$1" "$2"
+	fi
+}
+
+################################################################################
+# where the game actually is
+#
+# TARGET in deploy.conf is only the default for the next deploy. Where a game
+# really is gets written to games/APP/deployed-to (one word: digitalocean or
+# holocron) when a create finishes and removed when a delete does, so a game
+# deployed to the other target with --target, from the CLI or the GUI, is still
+# found by delete/redeploy/funnel and the status checks. Games deployed before
+# the record existed have none and fall back to deploy.conf's TARGET.
+# Needs GAME_CONFIG_DIR (games/APP_NAME).
+
+# gsd_record_deployment TARGET
+gsd_record_deployment() {
+	mkdir -p "$GAME_CONFIG_DIR"
+	printf '%s
+' "$1" > "$GAME_CONFIG_DIR/deployed-to"
+}
+
+gsd_clear_deployment() {
+	rm -f "$GAME_CONFIG_DIR/deployed-to"
+}
+
+# Prints the recorded target, or nothing when there is no (valid) record.
+gsd_read_deployment() {
+	local record="$GAME_CONFIG_DIR/deployed-to" recorded
+	[[ -f "$record" ]] || return 0
+	recorded=$(head -n 1 "$record" | tr -d '[:space:]')
+	case "$recorded" in
+		digitalocean | holocron) printf '%s' "$recorded" ;;
+		*) echo "Ignoring $record: it should say digitalocean or holocron." >&2 ;;
+	esac
+}
+
+# Sets TARGET for a script that acts on an existing deployment (delete,
+# redeploy, funnel): where the record says the game is, else deploy.conf's
+# TARGET, else digitalocean. Call it after deploy.conf is loaded.
+gsd_resolve_target() {
+	local recorded
+	recorded=$(gsd_read_deployment)
+	TARGET="${TARGET:-digitalocean}"
+	if [[ -n "$recorded" ]]; then
+		if [[ "$recorded" != "$TARGET" ]]; then
+			echo "This game is deployed to $recorded ($GAME_CONFIG_DIR/deployed-to); deploy.conf's TARGET is $TARGET. Going by where it is deployed."
+		fi
+		TARGET="$recorded"
 	fi
 }

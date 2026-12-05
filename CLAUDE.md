@@ -128,6 +128,15 @@ keep it safe:
   `games/APP_NAME/last-create.log` / `last-delete.log` / `last-redeploy.log` (git-ignored) so a
   failed deploy that leaves a droplet doesn't lose the script output when
   the Action tab flips to Teardown.
+  `games/APP_NAME/deployed-to` (git-ignored) is the record of where the game
+  actually is: one word, `digitalocean` or `holocron`, written by `create.sh`
+  when a deploy finishes (whichever target `--target` or `TARGET` picked) and
+  removed by `delete.sh`. `delete.sh`, `redeploy.sh`, `funnel.sh` and the GUI's
+  status go by it ahead of `deploy.conf`'s `TARGET` (`gsd_resolve_target` in
+  `lib/common.sh`, `DeployConf.DeployedTo` in `gui/deployconf`), which is only
+  the default for the *next* deploy; a game with no record (deployed before it
+  existed) falls back to `TARGET`. `create.sh` refuses to deploy a game that is
+  recorded on the other target. Never write `TARGET` from a deploy.
 - **Secrets** come from the operator's environment, never from a file:
   `DEPLOY_SQL_USER` / `DEPLOY_SQL_PASSWORD` (used to create the MariaDB user
   on the droplet). Per-game secrets like `CARD_JUDGE_SQL_PASSWORD` are

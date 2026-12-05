@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,6 +43,11 @@ type DeployConf struct {
 	// "holocron" (the home server, see targets/holocron.sh). The Holocron*
 	// fields below only apply when it is "holocron".
 	Target string `json:"target"`
+	// DeployedTo is where the game was last deployed, read from games/APP/
+	// deployed-to (written by create.sh, removed by delete.sh): "digitalocean",
+	// "holocron" or "" when there is no record. Target is only the default for
+	// the next deploy; this is where the game is. Never written to deploy.conf.
+	DeployedTo string `json:"deployedTo"`
 	// HolocronHostPort is the port on the home server the game is published
 	// on (one per game). HolocronFunnelPort is the Tailscale Funnel port
 	// (443, 8443 or 10000) funnel.sh uses; HolocronBind is 127.0.0.1 (the
@@ -134,7 +140,27 @@ func Load(path string) (DeployConf, error) {
 			conf.SecretChecks = append(conf.SecretChecks, SecretCheck{Name: name, Spec: value})
 		}
 	}
+	conf.DeployedTo = ReadDeployedTo(filepath.Dir(path))
 	return conf, scanner.Err()
+}
+
+// DeployedToFile is the name of the record, inside a game's games/ directory,
+// of the target the game was last deployed to.
+const DeployedToFile = "deployed-to"
+
+// ReadDeployedTo returns the target recorded in gameDir ("digitalocean" or
+// "holocron"), or "" when there is no record or it says anything else.
+func ReadDeployedTo(gameDir string) string {
+	data, err := os.ReadFile(filepath.Join(gameDir, DeployedToFile))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	switch target := strings.TrimSpace(first); target {
+	case "digitalocean", "holocron":
+		return target
+	}
+	return ""
 }
 
 // RawValue returns the value on the first KEY= line in path, whether or not
@@ -262,10 +288,24 @@ func Save(path string, conf DeployConf) error {
 	return os.WriteFile(path, []byte(strings.Join(out, "\n")+"\n"), 0o644)
 }
 
-// IsHolocron reports whether the game runs on the home server (TARGET=holocron)
-// rather than DigitalOcean.
+// EffectiveTarget is where the game is: the recorded deployment if there is one,
+// otherwise deploy.conf's TARGET. Always "digitalocean" or "holocron" (an unknown
+// TARGET reads as digitalocean, which Validate reports separately).
+func (c DeployConf) EffectiveTarget() string {
+	if c.DeployedTo != "" {
+		return c.DeployedTo
+	}
+	if strings.TrimSpace(c.Target) == "holocron" {
+		return "holocron"
+	}
+	return "digitalocean"
+}
+
+// IsHolocron reports whether the game runs on the home server rather than
+// DigitalOcean: where it was deployed to, else deploy.conf's TARGET. For what a
+// new deploy defaults to, look at Target.
 func (c DeployConf) IsHolocron() bool {
-	return strings.TrimSpace(c.Target) == "holocron"
+	return c.EffectiveTarget() == "holocron"
 }
 
 // ValidateTarget checks that conf can be deployed to target ("digitalocean" or
