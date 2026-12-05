@@ -880,7 +880,8 @@ func (a *App) scriptEnvFor(opsDir, game string) ([]string, error) {
 // the chosen target can't run with — an unknown name, or the home server for a
 // game with no HOLOCRON_HOST_PORT — so the operator gets that reason up front
 // (in web mode the browser's value is not trusted either) instead of a script
-// error partway in. The override is never written back to deploy.conf.
+// error partway in. This does not write the override to deploy.conf; the Deploy
+// panel saves it once the deploy succeeds, so status/Redeploy/Teardown follow it.
 func (a *App) scriptEnvForTarget(opsDir, game, override string) ([]string, error) {
 	override = strings.TrimSpace(override)
 	res, err := a.LoadDeployConf(opsDir, game)

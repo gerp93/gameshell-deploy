@@ -4,10 +4,12 @@ import {
   listAvailableRegions,
   listAvailableTiers,
   listSSHKeys,
+  loadDeployConf,
   loadSecrets,
   loadSettings,
   openBackupsFolder,
   runCreate,
+  saveDeployConf,
   saveSecrets,
   forgetSecrets,
   checkExtraSecret,
@@ -34,10 +36,12 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   introHint.className = "panel-intro";
 
   // Target override: preselected from deploy.conf's TARGET, but the operator can
-  // pick the other one for just this deploy. It goes to create.sh as --target and
-  // is never written to deploy.conf (the Config tab is where it's made
-  // permanent). Redeploy, Teardown and the deployed/not-deployed status on the
-  // Manage tab still follow the saved target, which the hint spells out.
+  // pick the other one for this deploy. It goes to create.sh as --target, which
+  // never rewrites deploy.conf. Redeploy, Teardown and the deployed/not-deployed
+  // status all read deploy.conf's TARGET though, so once the deploy succeeds the
+  // panel saves the target it deployed to (see adoptTarget below) — otherwise a
+  // game deployed to the other target reads "Not deployed" and Teardown would
+  // aim at the wrong place.
   const targetWrap = document.createElement("div");
   targetWrap.className = "field";
   const targetSelect = document.createElement("select");
@@ -65,6 +69,27 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   targetStatus.className = "status-line";
   targetStatus.className = "field-error";
   targetWrap.append(targetLabelRow, targetSelect, targetHint, targetStatus);
+  // The target each game's running deploy was started with when it differs from
+  // deploy.conf's, until that deploy finishes.
+  const pendingTarget = new Map<string, string>();
+  // Records a successful deploy's target in deploy.conf, so that everything keyed
+  // off TARGET (status, Redeploy, Teardown, Funnel) finds the deployment. Returns
+  // an error message, or "" when saved.
+  async function adoptTarget(appName: string, target: string): Promise<string> {
+    try {
+      const res = await loadDeployConf(state.opsDir, appName);
+      if (!res.found) return "deploy.conf is gone";
+      const conf = { ...res.conf, target: target === "holocron" ? "holocron" : "" };
+      await saveDeployConf(state.opsDir, appName, conf);
+      if (state.appName === appName) {
+        state.deployConf = conf;
+        state.deployConfFound = true;
+      }
+      return "";
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
   // The game + saved target the select was last preselected for, and the state
   // of the home-server ssh check (only run when the override picks the home
   // server for a game saved as Digital Ocean — the Prerequisites bar covers
@@ -95,10 +120,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   function renderTarget(): string {
     const override = targetOverride();
     const saved = savedTarget() === "holocron" ? "the home server" : "Digital Ocean";
-    targetMarker.set(override !== "", saved);
+    targetMarker.set(override !== "", saved, true);
+    const picked = override === "holocron" ? "the home server" : "Digital Ocean";
     targetHint.textContent = override
-      ? `deploy.conf still says ${saved}. Redeploy, Tear down and the status above keep following ${saved}, so they won't see this deployment until you change TARGET in Config.`
-      : "Pick the other destination to deploy there once, without changing Config.";
+      ? `deploy.conf says ${saved}. Once this deploy succeeds, TARGET is switched to ${picked} so Redeploy, Tear down and the status follow it.`
+      : "Pick the other destination to deploy there instead. Config's TARGET follows once the deploy succeeds.";
 
     let blocked = "";
     if (override === "holocron") {
@@ -486,8 +512,19 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     // Only touch global status if this finish is for the game currently on
     // screen — a background game's status gets rechecked fresh whenever the
     // operator selects it (see appPanel.ts's chooseApp).
-    if (info.appName !== state.appName) return;
+    const adopted = pendingTarget.get(info.appName);
+    pendingTarget.delete(info.appName);
+    if (info.appName !== state.appName && !(info.code === 0 && adopted)) return;
     void (async () => {
+      let adoptError = "";
+      if (info.code === 0 && adopted) adoptError = await adoptTarget(info.appName, adopted);
+      if (info.appName !== state.appName) {
+        notify();
+        return;
+      }
+      if (adoptError) {
+        checkStatus.textContent = `Deployed, but couldn't switch TARGET in deploy.conf (${adoptError}). Set it in Config so status, Redeploy and Tear down look in the right place.`;
+      }
       // On success we already know the outcome — create.sh just finished
       // creating the droplet + app — so set status directly rather than
       // re-querying doctl immediately after, which can still report the old
@@ -582,7 +619,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     const doOnly = <T>(rows: T[]): T[] => (holocron ? [] : rows);
     run.params = [
       ["App name", conf?.appName || appName],
-      ["Runs on", `${holocron ? "home server (holocron)" : "Digital Ocean"}${target ? " (this deploy only, deploy.conf unchanged)" : ""}`],
+      ["Runs on", `${holocron ? "home server (holocron)" : "Digital Ocean"}${target ? " (deploy.conf TARGET is switched to it once the deploy succeeds)" : ""}`],
       ["Git repo", conf?.gitRepo || "—"],
       ["Git branch", conf?.gitBranch || "repo default"],
       ...(conf?.gitUpstream ? [["Upstream", conf.gitUpstream] as [string, string]] : []),
@@ -616,6 +653,8 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     }
     notify();
 
+    if (target) pendingTarget.set(appName, target);
+    else pendingTarget.delete(appName);
     await runCreate({
       opsDir: state.opsDir,
       appName,

@@ -132,7 +132,7 @@ export function actionBar(): { el: HTMLElement; status: HTMLElement; buttons: HT
 // A field row's "where this value comes from" marker for a value that can be
 // overridden for one run: "Saved" when it matches deploy.conf, otherwise
 // "This deploy only" plus a reset link back to the saved value.
-export function createOverrideMarker(onReset: () => void): { el: HTMLElement; set: (overridden: boolean, savedText: string) => void } {
+export function createOverrideMarker(onReset: () => void): { el: HTMLElement; set: (overridden: boolean, savedText: string, persists?: boolean) => void } {
   const wrap = el("span", "override-marker");
   const badge = el("span", "tag");
   const reset = el("button", "link-button");
@@ -144,11 +144,15 @@ export function createOverrideMarker(onReset: () => void): { el: HTMLElement; se
   wrap.append(badge, reset);
   return {
     el: wrap,
-    set(overridden, savedText) {
+    // persists: the override is written to deploy.conf once the run succeeds
+    // (the deploy destination), rather than being for this run only.
+    set(overridden, savedText, persists = false) {
       badge.className = overridden ? "tag tag-override" : "tag tag-neutral";
-      badge.textContent = overridden ? "Override · this deploy only" : "From deploy.conf";
+      badge.textContent = overridden ? (persists ? "Changing from deploy.conf" : "Override · this deploy only") : "From deploy.conf";
       badge.title = overridden
-        ? `deploy.conf says ${savedText}; this deploy uses something else and nothing is saved.`
+        ? persists
+          ? `deploy.conf says ${savedText}; it is updated to the new value once the deploy succeeds.`
+          : `deploy.conf says ${savedText}; this deploy uses something else and nothing is saved.`
         : `The value saved in deploy.conf (${savedText}).`;
       reset.hidden = !overridden;
       resetText.textContent = ` Use saved (${savedText})`;
