@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+################################################################################
+# Generic stand-in for an external command (doctl, ssh, scp, git, ...). The test
+# harness (tests/lib.sh) copies this file onto PATH under each command's name.
+#
+# Every call is appended to $STUB_LOG, then answered from $STUB_DIR/<name>.rules:
+# one rule per line, "PATTERN<TAB>CODE<TAB>OUTPUT". The first rule whose glob
+# PATTERN matches the call wins (tests/lib.sh's `on` puts the newest rule first).
+#   PATTERN  glob matched against the arguments. For ssh it also covers the
+#            decoded remote script (targets/holocron.sh sends scripts as base64).
+#   CODE     exit status; or `real` to run the real command, `copy:FILE` to copy
+#            FILE over the call's last argument (a fake scp download), or
+#            `copyold:FILE` for the same with a modification time 10 minutes ago.
+#   OUTPUT   printed on stdout with \n and \t escapes expanded; `@FILE` prints
+#            that file instead.
+# A call no rule matches is logged as UNSTUBBED and fails with status 99, so a
+# script that starts doing something new shows up as a test failure.
+# Files passed as --flag=FILE (doctl's --spec / --user-data-file) are snapshotted
+# to $STUB_DIR/files/, because the scripts delete their temp files on exit.
+################################################################################
+
+name=$(basename "$0")
+: "${STUB_DIR:?}" "${STUB_LOG:?}"
+args="$*"
+text="$args"
+shown="$args"
+n=$(($(wc -l <"$STUB_LOG") + 1))
+
+if [[ "$args" =~ printf\ %s\ ([A-Za-z0-9+/=]+)\ \|\ base64\ -d ]]; then
+	script=$(printf %s "${BASH_REMATCH[1]}" | base64 -d)
+	mkdir -p "$STUB_DIR/scripts"
+	printf '%s\n' "$script" >"$STUB_DIR/scripts/$n.sh"
+	text="$args"$'\n'"$script"
+	body=$(printf '%s\n' "$script" | awk 'found { print } /^mdump\(\)/ { found = 1 }')
+	first=$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{s/^[[:space:]]*//;p;q}')
+	shown="${args%%bash -c*}<remote script $n: $first>"
+fi
+
+for a in "$@"; do
+	if [[ "$a" == --*=* ]]; then
+		flag=${a%%=*}
+		path=${a#*=}
+		if [[ -f "$path" ]]; then
+			mkdir -p "$STUB_DIR/files"
+			cp "$path" "$STUB_DIR/files/$name.${flag#--}"
+		fi
+	fi
+done
+
+printf '%s %s\n' "$name" "$shown" >>"$STUB_LOG"
+
+rules="$STUB_DIR/$name.rules"
+if [[ -f "$rules" ]]; then
+	# Rules come in on fd 3 so the call's own stdin (data piped over ssh) stays readable.
+	while IFS=$'\t' read -r -u 3 pat code out; do
+		[[ -n "$pat" ]] || continue
+		# shellcheck disable=SC2053
+		[[ "$text" == $pat ]] || continue
+		if [[ "$code" == real ]]; then
+			PATH=${PATH#"$STUB_BIN":}
+			exec "$name" "$@"
+		fi
+		# Data piped in (ssh ... < dump) is kept for the test; a terminal or a file the
+		# test redirected as the script's own stdin (prompt answers) is left alone.
+		[[ -p /dev/stdin ]] && cat >"$STUB_DIR/stdin.$n"
+		case "$code" in
+			copy:*) cp "${code#copy:}" "${*: -1}" && code=0 ;;
+			copyold:*) cp "${code#copyold:}" "${*: -1}" && touch -d '10 minutes ago' "${*: -1}" && code=0 ;;
+		esac
+		if [[ "$out" == @* ]]; then
+			cat "${out:1}"
+		elif [[ -n "$out" ]]; then
+			printf '%b' "$out"
+		fi
+		exit "${code:-0}"
+	done 3<"$rules"
+fi
+
+echo "UNSTUBBED $name $args" >>"$STUB_LOG"
+echo "stub: no rule for: $name $args" >&2
+exit 99

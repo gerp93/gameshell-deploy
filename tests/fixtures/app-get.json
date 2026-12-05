@@ -1,0 +1,9 @@
+{
+  "id": "app-77",
+  "spec": {"name": "my-game"},
+  "active_deployment": {
+    "services": [
+      {"name": "my-game", "source_commit_hash": "abc1234abc1234abc1234abc1234abc1234abcd"}
+    ]
+  }
+}

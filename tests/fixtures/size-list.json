@@ -1,0 +1,6 @@
+[
+  {"slug": "s-1vcpu-1gb-amd", "regions": ["sfo3", "nyc1"]},
+  {"slug": "s-2vcpu-4gb-amd", "regions": ["sfo3"]},
+  {"slug": "s-4vcpu-8gb-amd", "regions": ["sfo3", "fra1"]},
+  {"slug": "s-1vcpu-1gb", "regions": ["nyc3", "sfo3"]}
+]

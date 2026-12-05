@@ -1,0 +1,10 @@
+diff --git a/sql/002.sql b/sql/002.sql
+--- a/sql/002.sql
++++ b/sql/002.sql
+@@ -1,0 +2,6 @@
++-- DROP TABLE commented_out;
++CREATE TABLE IF NOT EXISTS fine (id INT);
++ALTER TABLE scores DROP COLUMN legacy;
++TRUNCATE TABLE sessions;
++  UPDATE users SET flag = 1;
++ALTER TABLE users MODIFY name VARCHAR(80);

@@ -5,3 +5,5 @@
 deploy.conf text eol=lf
 templates/allowed-apps text eol=lf
 packaging/debian/* text eol=lf
+tests/stubs/stub text eol=lf
+tests/fixtures/* text eol=lf

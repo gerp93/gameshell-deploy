@@ -1,0 +1,43 @@
+-- MariaDB dump 10.19  Distrib 10.11
+-- Host: localhost    Database: my_game
+INSERT INTO t VALUES (0, 'row 0 padding padding padding padding');
+INSERT INTO t VALUES (1, 'row 1 padding padding padding padding');
+INSERT INTO t VALUES (2, 'row 2 padding padding padding padding');
+INSERT INTO t VALUES (3, 'row 3 padding padding padding padding');
+INSERT INTO t VALUES (4, 'row 4 padding padding padding padding');
+INSERT INTO t VALUES (5, 'row 5 padding padding padding padding');
+INSERT INTO t VALUES (6, 'row 6 padding padding padding padding');
+INSERT INTO t VALUES (7, 'row 7 padding padding padding padding');
+INSERT INTO t VALUES (8, 'row 8 padding padding padding padding');
+INSERT INTO t VALUES (9, 'row 9 padding padding padding padding');
+INSERT INTO t VALUES (10, 'row 10 padding padding padding padding');
+INSERT INTO t VALUES (11, 'row 11 padding padding padding padding');
+INSERT INTO t VALUES (12, 'row 12 padding padding padding padding');
+INSERT INTO t VALUES (13, 'row 13 padding padding padding padding');
+INSERT INTO t VALUES (14, 'row 14 padding padding padding padding');
+INSERT INTO t VALUES (15, 'row 15 padding padding padding padding');
+INSERT INTO t VALUES (16, 'row 16 padding padding padding padding');
+INSERT INTO t VALUES (17, 'row 17 padding padding padding padding');
+INSERT INTO t VALUES (18, 'row 18 padding padding padding padding');
+INSERT INTO t VALUES (19, 'row 19 padding padding padding padding');
+INSERT INTO t VALUES (20, 'row 20 padding padding padding padding');
+INSERT INTO t VALUES (21, 'row 21 padding padding padding padding');
+INSERT INTO t VALUES (22, 'row 22 padding padding padding padding');
+INSERT INTO t VALUES (23, 'row 23 padding padding padding padding');
+INSERT INTO t VALUES (24, 'row 24 padding padding padding padding');
+INSERT INTO t VALUES (25, 'row 25 padding padding padding padding');
+INSERT INTO t VALUES (26, 'row 26 padding padding padding padding');
+INSERT INTO t VALUES (27, 'row 27 padding padding padding padding');
+INSERT INTO t VALUES (28, 'row 28 padding padding padding padding');
+INSERT INTO t VALUES (29, 'row 29 padding padding padding padding');
+INSERT INTO t VALUES (30, 'row 30 padding padding padding padding');
+INSERT INTO t VALUES (31, 'row 31 padding padding padding padding');
+INSERT INTO t VALUES (32, 'row 32 padding padding padding padding');
+INSERT INTO t VALUES (33, 'row 33 padding padding padding padding');
+INSERT INTO t VALUES (34, 'row 34 padding padding padding padding');
+INSERT INTO t VALUES (35, 'row 35 padding padding padding padding');
+INSERT INTO t VALUES (36, 'row 36 padding padding padding padding');
+INSERT INTO t VALUES (37, 'row 37 padding padding padding padding');
+INSERT INTO t VALUES (38, 'row 38 padding padding padding padding');
+INSERT INTO t VALUES (39, 'row 39 padding padding padding padding');
+-- Dump completed on 2026-12-05 10:00:00
