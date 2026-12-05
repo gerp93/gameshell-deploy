@@ -5,9 +5,10 @@ import { icon } from "./icons";
 
 // The prerequisite checks (doctl, gpg, ssh, WSL on Windows, and each game's
 // repos). Most of the time every check passes and the detail is just noise, so
-// the list lives in the System sheet; what is always on screen is the health
-// chip (createHealthChip) and, only while something fails, a banner above the
-// selected game (createPrereqBanner) that opens the list.
+// the list lives on the Settings sheet's Prerequisites page; what is always on
+// screen is that page's row in the sidebar's Settings list (systemSheet.ts) and,
+// only while something fails, a banner above the selected game
+// (createPrereqBanner) that opens the list.
 
 export interface PreflightSummary {
   status: "checking" | "ok" | "fail";
@@ -34,26 +35,6 @@ export function preflightSummary(): PreflightSummary {
 
 function issuesText(n: number): string {
   return `${n} issue${n === 1 ? "" : "s"}`;
-}
-
-// The small "● All checks pass" / "● 2 issues" button. Opens the System sheet.
-export function createHealthChip(onOpen: () => void): { el: HTMLButtonElement; render: () => void } {
-  const chip = el("button", "health-chip");
-  chip.type = "button";
-  chip.dataset.action = "system";
-  const dot = el("span", "dot");
-  const text = el("span", "health-text");
-  chip.append(dot, text, icon("chevron", "icon chevron"));
-  chip.onclick = onOpen;
-  function render() {
-    const s = preflightSummary();
-    dot.className = `dot ${s.status === "ok" ? "ok" : s.status === "fail" ? "fail" : "pending"}`;
-    chip.classList.toggle("fail", s.status === "fail");
-    text.textContent = s.status === "checking" ? "Checking prerequisites…" : s.status === "ok" ? "All checks pass" : `Prerequisites: ${issuesText(s.issues)}`;
-    chip.title = "Prerequisites, server status and app settings";
-  }
-  render();
-  return { el: chip, render };
 }
 
 // Shown above the selected game while a tool-wide check fails, since that

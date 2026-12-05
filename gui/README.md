@@ -76,19 +76,21 @@ The same layout serves the desktop app, a browser and the installed phone app
 - **Header** — the brand, then the scope bar (desktop app only: *Deploy from*
   This computer / a deploy server; "fallback" marks this computer once a server
   is saved, and the active server shows a green/red connection dot), then the
-  theme, version, update check and the **System** button (gear).
-- **Games list** — the health chip (*All checks pass* / *Prerequisites: N
-  issues*) and the Digital Ocean spend on top, then every game with a status dot
-  (green up, red over its limit or half-deployed, pulsing while a script runs)
-  and **New** to add one.
+  theme, version, update check and the **Settings** button (gear).
+- **Games list** — the Digital Ocean spend on top, then every game with a status
+  dot (green up, red over its limit or half-deployed, pulsing while a script
+  runs) and **New** to add one. At its foot, a **Settings** list with one row per
+  page and its state: *Prerequisites* (All checks pass / N issues), and in the
+  web UI *Server secrets* and *Cleanup reaper* (its mode), then *App*.
 - **The selected game** — name, status and uptime, *Open app*, and a ⋯ menu
   (Rename folder, Delete game). Then two tabs: **Deploy/Manage** (Redeploy or
   Tear down for a deployed game, plus Internet access for a home-server game) and
   **Config**. Each form is a stack of titled cards with its main button in a bar
   that stays at the bottom of the screen.
-- **System** sheet — the prerequisite checks, the web server's secrets and
-  reaper, and the app settings. A failing tool-wide check also shows as a banner
-  above the selected game, since it blocks every deploy button.
+- **Settings** sheet — those pages under tabs (Checks, Secrets, Reaper, App);
+  each Settings row opens its own page, the gear the last one shown. A failing
+  tool-wide check also shows as a banner above the selected game, since it
+  blocks every deploy button.
 
 Values that a Deploy can change (*Deploy to*, *Region*) carry a **From
 deploy.conf** tag, or an override tag with a *Use saved* link. *Region* is for
@@ -469,7 +471,7 @@ unit file or `deploy.conf`. Start it as, for example,
 `infisical run <your usual flags> -- /opt/gameshell-deploy/gameshell-deploy-web`,
 so the variables above arrive in its environment (the scripts inherit them). The
 tools the scripts use (`bash`, `git`, `gpg`, `ssh`/`scp`, `sed`, `jq`, and `doctl` for
-DigitalOcean games) must be on the service's `PATH`; the Prerequisites list (System sheet) in
+DigitalOcean games) must be on the service's `PATH`; the Prerequisites list (Settings → Checks) in
 the page shows what is missing. Then:
 
 ```bash
