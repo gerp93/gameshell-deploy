@@ -566,6 +566,7 @@ SQL
 	else
 		echo "Not public. Set HOLOCRON_FUNNEL_PORT in deploy.conf, then ./funnel.sh $APP_NAME on, to put it on the internet."
 	fi
+	gsd_record_deployment holocron
 	exit 0
 }
 
@@ -585,6 +586,7 @@ holocron_delete() {
 	' | tr -d '') || hl_die "Could not reach the box."
 	if [[ -z "$present" ]]; then
 		echo "Nothing to delete: no container, database or env file for $APP_NAME on the box."
+		gsd_clear_deployment
 		exit 0
 	fi
 
@@ -607,6 +609,7 @@ holocron_delete() {
 	hl_divider "Removing Container, Database and Files..."
 	hl_remove_everything
 	echo "Deleted"
+	gsd_clear_deployment
 	exit 0
 }
 

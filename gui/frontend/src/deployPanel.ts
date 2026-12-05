@@ -4,12 +4,10 @@ import {
   listAvailableRegions,
   listAvailableTiers,
   listSSHKeys,
-  loadDeployConf,
   loadSecrets,
   loadSettings,
   openBackupsFolder,
   runCreate,
-  saveDeployConf,
   saveSecrets,
   forgetSecrets,
   checkExtraSecret,
@@ -20,7 +18,7 @@ import {
   type TierOption,
 } from "./api";
 import { createLogPane } from "./logPane";
-import { refreshStatus, scheduleStatusReconcile } from "./appPanel";
+import { refreshDeployConf, refreshStatus, scheduleStatusReconcile } from "./appPanel";
 import { state, preflightPassed, isHolocronGame, isDeployed, isGameRunning, hasFailedExit, hasCreateLog, getGameRun, clearGameRun, notify } from "./state";
 import { createRunSummary } from "./runSummary";
 import { resolveExtraEnvNames } from "./extraEnv";
@@ -37,11 +35,10 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
 
   // Target override: preselected from deploy.conf's TARGET, but the operator can
   // pick the other one for this deploy. It goes to create.sh as --target, which
-  // never rewrites deploy.conf. Redeploy, Teardown and the deployed/not-deployed
-  // status all read deploy.conf's TARGET though, so once the deploy succeeds the
-  // panel saves the target it deployed to (see adoptTarget below) — otherwise a
-  // game deployed to the other target reads "Not deployed" and Teardown would
-  // aim at the wrong place.
+  // never rewrites deploy.conf. create.sh records where the game ended up in
+  // games/APP/deployed-to, and status, Redeploy, Teardown and Funnel follow that
+  // record (see isHolocronGame in state.ts), so a game deployed to the other
+  // target is still found; deploy.conf's TARGET stays the default for next time.
   const targetWrap = document.createElement("div");
   targetWrap.className = "field";
   const targetSelect = document.createElement("select");
@@ -69,27 +66,6 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   targetStatus.className = "status-line";
   targetStatus.className = "field-error";
   targetWrap.append(targetLabelRow, targetSelect, targetHint, targetStatus);
-  // The target each game's running deploy was started with when it differs from
-  // deploy.conf's, until that deploy finishes.
-  const pendingTarget = new Map<string, string>();
-  // Records a successful deploy's target in deploy.conf, so that everything keyed
-  // off TARGET (status, Redeploy, Teardown, Funnel) finds the deployment. Returns
-  // an error message, or "" when saved.
-  async function adoptTarget(appName: string, target: string): Promise<string> {
-    try {
-      const res = await loadDeployConf(state.opsDir, appName);
-      if (!res.found) return "deploy.conf is gone";
-      const conf = { ...res.conf, target: target === "holocron" ? "holocron" : "" };
-      await saveDeployConf(state.opsDir, appName, conf);
-      if (state.appName === appName) {
-        state.deployConf = conf;
-        state.deployConfFound = true;
-      }
-      return "";
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-  }
   // The game + saved target the select was last preselected for, and the state
   // of the home-server ssh check (only run when the override picks the home
   // server for a game saved as Digital Ocean — the Prerequisites bar covers
@@ -97,8 +73,9 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   let targetFor = "";
   let homeCheck: { ok: boolean; detail: string } | "checking" | null = null;
 
+  // deploy.conf's TARGET (the default for a deploy), not where the game is now.
   function savedTarget(): "digitalocean" | "holocron" {
-    return isHolocronGame() ? "holocron" : "digitalocean";
+    return state.deployConf?.target === "holocron" ? "holocron" : "digitalocean";
   }
   function deployHolocron(): boolean {
     return targetSelect.value === "holocron";
@@ -120,11 +97,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
   function renderTarget(): string {
     const override = targetOverride();
     const saved = savedTarget() === "holocron" ? "the home server" : "Digital Ocean";
-    targetMarker.set(override !== "", saved, true);
+    targetMarker.set(override !== "", saved);
     const picked = override === "holocron" ? "the home server" : "Digital Ocean";
     targetHint.textContent = override
-      ? `deploy.conf says ${saved}. Once this deploy succeeds, TARGET is switched to ${picked} so Redeploy, Tear down and the status follow it.`
-      : "Pick the other destination to deploy there instead. Config's TARGET follows once the deploy succeeds.";
+      ? `deploy.conf says ${saved}. This deploy goes to ${picked} instead; deploy.conf is not changed, and the game is recorded as deployed there so Redeploy, Tear down and the status look there.`
+      : "Pick the other destination to deploy there instead. deploy.conf's TARGET stays the default for the next deploy.";
 
     let blocked = "";
     if (override === "holocron") {
@@ -512,19 +489,11 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     // Only touch global status if this finish is for the game currently on
     // screen — a background game's status gets rechecked fresh whenever the
     // operator selects it (see appPanel.ts's chooseApp).
-    const adopted = pendingTarget.get(info.appName);
-    pendingTarget.delete(info.appName);
-    if (info.appName !== state.appName && !(info.code === 0 && adopted)) return;
+    if (info.appName !== state.appName) return;
     void (async () => {
-      let adoptError = "";
-      if (info.code === 0 && adopted) adoptError = await adoptTarget(info.appName, adopted);
-      if (info.appName !== state.appName) {
-        notify();
-        return;
-      }
-      if (adoptError) {
-        checkStatus.textContent = `Deployed, but couldn't switch TARGET in deploy.conf (${adoptError}). Set it in Config so status, Redeploy and Tear down look in the right place.`;
-      }
+      // create.sh just recorded where the game is deployed; pick that up before
+      // anything below asks which target the game is on.
+      if (info.code === 0) await refreshDeployConf(info.appName);
       // On success we already know the outcome — create.sh just finished
       // creating the droplet + app — so set status directly rather than
       // re-querying doctl immediately after, which can still report the old
@@ -619,7 +588,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     const doOnly = <T>(rows: T[]): T[] => (holocron ? [] : rows);
     run.params = [
       ["App name", conf?.appName || appName],
-      ["Runs on", `${holocron ? "home server (holocron)" : "Digital Ocean"}${target ? " (deploy.conf TARGET is switched to it once the deploy succeeds)" : ""}`],
+      ["Runs on", `${holocron ? "home server (holocron)" : "Digital Ocean"}${target ? " (this deploy only; deploy.conf is not changed)" : ""}`],
       ["Git repo", conf?.gitRepo || "—"],
       ["Git branch", conf?.gitBranch || "repo default"],
       ...(conf?.gitUpstream ? [["Upstream", conf.gitUpstream] as [string, string]] : []),
@@ -653,8 +622,6 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
     }
     notify();
 
-    if (target) pendingTarget.set(appName, target);
-    else pendingTarget.delete(appName);
     await runCreate({
       opsDir: state.opsDir,
       appName,

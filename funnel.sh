@@ -53,6 +53,8 @@ GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 # Refuse any app not on the allowed-apps list before anything else happens (before
 # deploy.conf is sourced, which runs it as shell code). See templates/allowlist.sh.
 
+# shellcheck source=lib/common.sh
+source "$OPS_DIR/lib/common.sh"
 # shellcheck source=templates/allowlist.sh
 source "$OPS_DIR/templates/allowlist.sh"
 gsd_require_allowed_app "$APP_NAME_ARG"
@@ -67,8 +69,9 @@ source "$CONFIG_PATH"
 : "${APP_NAME:?deploy.conf must set APP_NAME}"
 gsd_require_allowed_app "$APP_NAME"
 
-if [[ "${TARGET:-digitalocean}" != "holocron" ]]; then
-	echo "$APP_NAME_ARG is not a holocron game (TARGET in $CONFIG_PATH). Funnel only applies to the home server."
+gsd_resolve_target
+if [[ "$TARGET" != "holocron" ]]; then
+	echo "$APP_NAME_ARG is not a holocron game (TARGET in $CONFIG_PATH, or its deployed-to record). Funnel only applies to the home server."
 	exit 1
 fi
 

@@ -735,8 +735,7 @@ digitalocean_create() {
 
 	echo "App URL: $APP_URL"
 
-	################################################################################
-
+	gsd_record_deployment digitalocean
 	exit 0
 }
 
@@ -814,8 +813,7 @@ digitalocean_delete() {
 		echo "App Deleted"
 	fi
 
-	################################################################################
-
+	gsd_clear_deployment
 	exit 0
 }
 

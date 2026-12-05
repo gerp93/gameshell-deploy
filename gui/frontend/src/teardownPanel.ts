@@ -1,6 +1,6 @@
 import { IS_WEB, runDelete, listSSHKeys, loadSecrets, loadSettings, openBackupsFolder, saveSecrets } from "./api";
 import { createLogPane } from "./logPane";
-import { refreshStatus, scheduleStatusReconcile } from "./appPanel";
+import { refreshDeployConf, refreshStatus, scheduleStatusReconcile } from "./appPanel";
 import {
   state,
   preflightPassed,
@@ -155,6 +155,8 @@ export function createTeardownPanel(): { el: HTMLElement; render: () => void } {
       // state for a few seconds (DO API eventual consistency). Only a
       // failure (partial/unknown state) needs a real re-check.
       if (info.code === 0) {
+        // delete.sh removed the record of where the game was deployed.
+        await refreshDeployConf(info.appName);
         state.status = {
           dropletExists: false,
           appExists: false,

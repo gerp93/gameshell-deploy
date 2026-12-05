@@ -104,7 +104,7 @@ gsd_require_allowed_app "$APP_NAME"
 # Each target file defines one function per script, called here; this script only
 # parses its arguments, checks the allowed-apps list and loads deploy.conf.
 
-TARGET="${TARGET:-digitalocean}"
+gsd_resolve_target
 if [[ "$TARGET" == "holocron" ]]; then
 	# shellcheck source=targets/holocron.sh
 	source "$OPS_DIR/targets/holocron.sh"

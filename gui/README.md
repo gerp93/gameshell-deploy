@@ -90,10 +90,12 @@ The same layout serves the desktop app, a browser and the installed phone app
   reaper, and the app settings. A failing tool-wide check also shows as a banner
   above the selected game, since it blocks every deploy button.
 
-Values that a Deploy can change (*Deploy to*, *Region*) carry a **From
-deploy.conf** tag, or an override tag with a *Use saved* link. *Region* is for
-that deploy only; *Deploy to* switches `TARGET` in deploy.conf once the deploy
-succeeds, so the status, Redeploy and Tear down follow where the game went. Each secret field shows where its value came from (**Environment**,
+Values that a Deploy can change for one run only (*Deploy to*, *Region*) carry a
+**From deploy.conf** tag, or **Override · this deploy only** with a *Use saved*
+link. A deploy never rewrites `TARGET`: `create.sh` records where the game ended
+up in `games/APP/deployed-to`, and the status, Redeploy, Tear down and Funnel
+follow that record, so a game deployed to the other target is still found.
+Each secret field shows where its value came from (**Environment**,
 **Keychain**, **Typed**), has a show/hide button, and offers *Environment
 variable / OS keychain* when the two hold different values.
 

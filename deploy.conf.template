@@ -77,6 +77,9 @@ MAX_UPTIME_HOURS=
 # home server instead (Docker; see targets/holocron.sh and the README). The
 # droplet values above are then unused; these apply instead:
 #TARGET=holocron
+# TARGET is only the default for the next deploy. Where a game really is gets
+# recorded in games/APP/deployed-to by create.sh (not in this file), and delete,
+# redeploy and funnel follow that record.
 # Port on the box the game is published on. One per game; not 2283 (Immich) or 8080.
 #HOLOCRON_HOST_PORT=12016
 # Tailscale Funnel port (443, 8443 or 10000: the only ports Funnel allows, one game each).

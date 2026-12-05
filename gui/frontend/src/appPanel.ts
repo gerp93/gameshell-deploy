@@ -5,6 +5,20 @@ import { tagForGame } from "./uptime";
 import { button, iconButton, matchesNarrow } from "./ui";
 import { icon } from "./icons";
 
+// Re-reads deploy.conf and the record of where the game is deployed, which a
+// finished deploy or teardown changes (create.sh writes games/APP/deployed-to,
+// delete.sh removes it). Only the selected game's screen state is updated.
+export async function refreshDeployConf(appName: string): Promise<void> {
+  try {
+    const result = await loadDeployConf(state.opsDir, appName);
+    if (state.appName !== appName) return;
+    state.deployConfFound = result.found;
+    state.deployConf = result.found ? result.conf : null;
+  } catch {
+    // Keep what is on screen; the status check that follows reports real problems.
+  }
+}
+
 // Re-checks Digital Ocean status for the currently selected game — exported
 // so deployPanel/teardownPanel can call it once a run finishes, since a
 // deploy/teardown changes whether the other panel should be enabled.

@@ -34,6 +34,7 @@ const emptyConf: DeployConf = {
   gitUpstream: "",
   gitBranch: "",
   target: "",
+  deployedTo: "",
   holocronHostPort: "",
   holocronFunnelPort: "",
   holocronBind: "",
@@ -569,7 +570,8 @@ export function createConfigForm(): { el: HTMLElement; render: () => void } {
         // sidebar) didn't exist until createDeployConf just made it.
         await refreshGames();
       }
-      state.deployConf = conf;
+      // The form doesn't edit where the game is deployed (games/APP/deployed-to); keep it.
+      state.deployConf = { ...conf, deployedTo: state.deployConf?.deployedTo ?? "" };
       clearDirty();
       message.textContent = "Saved.";
       notify();
