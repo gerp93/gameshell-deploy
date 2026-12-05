@@ -20,7 +20,9 @@ import { actionBar, choice, el as make, fieldLabel, section, tag, uid } from "./
 // operator could edit DB_NAME or GIT_REPO believing it applies to the run
 // in progress, when it only takes effect on the next one.
 function configLocked(): boolean {
-  return isGameRunning("create", state.appName) || isGameRunning("delete", state.appName);
+  return (
+    isGameRunning("create", state.appName) || isGameRunning("delete", state.appName) || isGameRunning("redeploy", state.appName)
+  );
 }
 
 const emptyConf: DeployConf = {
@@ -75,8 +77,17 @@ const fieldDefs: Array<{
   { key: "gitBranch", name: "GIT_BRANCH", title: "Branch", required: false, section: "source", placeholder: "repo default" },
   { key: "gitUpstream", name: "GIT_UPSTREAM", title: "Upstream to sync from", required: false, section: "source", placeholder: "optional · owner/name" },
   { key: "dropletRegion", name: "DROPLET_REGION", title: "Region", required: false, group: "do", section: "do", placeholder: "nyc3" },
-  { key: "dropletSize", name: "DROPLET_SIZE", title: "Droplet size", required: false, group: "do", section: "do", placeholder: "chosen at deploy" },
-  { key: "dropletImage", name: "DROPLET_IMAGE", title: "Image", required: false, group: "do", section: "do", placeholder: "default" },
+  {
+    key: "dropletSize",
+    name: "DROPLET_SIZE",
+    title: "Droplet size",
+    required: false,
+    group: "do",
+    section: "do",
+    placeholder: "set by the price tier",
+    help: "Not used: the price tier picked on Deploy sets the size.",
+  },
+  { key: "dropletImage", name: "DROPLET_IMAGE", title: "Image", required: false, group: "do", section: "do", placeholder: "centos-stream-10-x64" },
   { key: "holocronHostPort", name: "HOLOCRON_HOST_PORT", title: "Host port", required: false, group: "holocron", section: "holocron", placeholder: "one per game, e.g. 8102" },
   { key: "holocronFunnelPort", name: "HOLOCRON_FUNNEL_PORT", title: "Funnel port", required: false, group: "holocron", section: "holocron", placeholder: "443, 8443 or 10000", help: "Only needed to make it public." },
   { key: "holocronBind", name: "HOLOCRON_BIND", title: "Bind address", required: false, group: "holocron", section: "holocron", placeholder: "only on the box", help: "0.0.0.0 also opens it to your home network." },

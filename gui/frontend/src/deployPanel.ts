@@ -933,7 +933,7 @@ export function createDeployPanel(): { el: HTMLElement; render: () => void } {
         ? ""
         : holocron
           ? "No backup found — the game starts with a fresh, empty database."
-          : "No backup found (backups/*.gpg) — a Digital Ocean deploy fails without one.";
+          : "No backup found (backups/*.gpg) — the game starts with a fresh, empty database.";
     }
   }
 

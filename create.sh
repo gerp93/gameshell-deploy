@@ -9,8 +9,9 @@
 #   APP_NAME is the game name (e.g., timeline-trivia, card-judge). Config and
 #   backups are read from games/APP_NAME/ relative to this script (or from
 #   $GAMESHELL_DEPLOY_GAMES_DIR/APP_NAME/ when that is set, as the web UI does) — deploy.conf
-#   (see deploy.conf.template) and a backups/ directory holding at least one
-#   GPG-encrypted database backup (*.sql.gpg).
+#   (see deploy.conf.template) and, optionally, a backups/ directory of
+#   GPG-encrypted database backups (*.sql.gpg); the newest is restored, and
+#   without one the game starts with a fresh, empty database.
 #
 #   The branch deployed comes from deploy.conf's GIT_BRANCH; left blank, the
 #   repo's own default branch is detected and used.
