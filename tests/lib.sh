@@ -167,7 +167,7 @@ new_sandbox() {
 	chmod 700 "$GNUPGHOME"
 	: >"$STUB_LOG"
 	cp "$REPO_DIR"/{create,delete,redeploy,funnel}.sh "$OPS/"
-	cp -r "$REPO_DIR/templates" "$REPO_DIR/targets" "$OPS/"
+	cp -r "$REPO_DIR/templates" "$REPO_DIR/targets" "$REPO_DIR/lib" "$OPS/"
 	local cmd
 	for cmd in doctl ssh scp sleep ssh-keygen ssh-add git; do
 		cp "$TESTS_DIR/stubs/stub" "$STUB_BIN/$cmd"

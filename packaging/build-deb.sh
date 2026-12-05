@@ -37,7 +37,7 @@ DEST=/opt/holocron/gameshell-deploy
 ###############################################################################
 # The tarball may contain only what the manual procedure extracts
 ###############################################################################
-EXPECTED_TOP='^(create\.sh|delete\.sh|redeploy\.sh|funnel\.sh|deploy\.conf\.template|targets|templates)(/|$)'
+EXPECTED_TOP='^(create\.sh|delete\.sh|redeploy\.sh|funnel\.sh|deploy\.conf\.template|lib|targets|templates)(/|$)'
 while IFS= read -r entry; do
   case "$entry" in /*|*..*) echo "scripts tarball has an unsafe path: $entry" >&2; exit 1 ;; esac
   [[ "$entry" =~ $EXPECTED_TOP ]] || { echo "scripts tarball has an unexpected entry: $entry" >&2; exit 1; }

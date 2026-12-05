@@ -373,7 +373,7 @@ a restart; the log of the last run of each kind is still in
 
 Each release publishes `gameshell-deploy-web-linux-amd64` (+ `.sha256`), and
 `gameshell-deploy-scripts.tar.gz` (+ `.sha256`) with the scripts it drives
-(`create.sh`, `delete.sh`, `redeploy.sh`, `funnel.sh`, `targets/`, `templates/`,
+(`create.sh`, `delete.sh`, `redeploy.sh`, `funnel.sh`, `lib/`, `targets/`, `templates/`,
 `deploy.conf.template`) for a server that does not clone this repo. To build it
 yourself:
 
