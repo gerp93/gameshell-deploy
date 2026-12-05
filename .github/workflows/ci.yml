@@ -1,0 +1,76 @@
+# Checks a pull request builds and passes its tests, before it can reach main
+# and cut a release. The desktop shell (the Wails root package) is built by the
+# release workflow; this covers the scripts and everything the headless web
+# server shares with it.
+
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gui/go.mod
+          cache-dependency-path: gui/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: gui/frontend/package-lock.json
+
+      - name: Syntax-check the scripts
+        run: |
+          for f in create.sh delete.sh redeploy.sh funnel.sh lib/*.sh targets/*.sh templates/*.sh; do
+            bash -n "$f"
+          done
+
+      # Runs the scripts against stand-ins for doctl/ssh/git (tests/README.md), so a
+      # change to what they do shows up here without touching a cloud account.
+      - name: Test the scripts
+        run: |
+          shellcheck -x -S warning tests/*.sh tests/stubs/stub
+          bash tests/run.sh
+
+      - name: Typecheck and build the frontend
+        working-directory: gui/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Vet and test the shared Go code
+        working-directory: gui
+        run: |
+          pkgs=$(go list ./... | grep -vx 'gameshell-deploy-gui')
+          go vet $pkgs
+          go test $pkgs
+
+      - name: Build the web binary (linux/amd64, no cgo)
+        working-directory: gui
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -trimpath -o /tmp/gameshell-deploy-web-linux-amd64 ./cmd/web
+
+      # The Holocron's .deb (what release-web.yml attaches): build it from the
+      # binary above and the scripts, install it on this runner and check it
+      # installs the right files and leaves the box's own files alone.
+      - name: Build and test the .deb
+        run: |
+          for f in packaging/build-deb.sh packaging/test-deb.sh; do bash -n "$f"; done
+          sh -n packaging/debian/preinst
+          tar -czf /tmp/gameshell-deploy-scripts.tar.gz \
+            create.sh delete.sh redeploy.sh funnel.sh lib targets templates deploy.conf.template
+          packaging/build-deb.sh v0.0.0 /tmp/gameshell-deploy-web-linux-amd64 /tmp/gameshell-deploy-scripts.tar.gz /tmp/deb-out
+          packaging/test-deb.sh /tmp/deb-out/gameshell-deploy_0.0.0_amd64.deb v0.0.0

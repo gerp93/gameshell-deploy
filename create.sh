@@ -1,275 +1,216 @@
 #!/usr/bin/env bash
 ################################################################################
-# Create instance of Card Judge in Digital Ocean
+# Create a Digital Ocean instance of a gameshell-framework game.
+#
+# Usage:  ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--target=TARGET] [--yes]
+#         ./create.sh APP_NAME --list-tiers [--region=SLUG]
+#         ./create.sh APP_NAME --list-regions
+#         ./create.sh --list-ssh-keys
+#   APP_NAME is the game name (e.g., timeline-trivia, card-judge). Config and
+#   backups are read from games/APP_NAME/ relative to this script (or from
+#   $GAMESHELL_DEPLOY_GAMES_DIR/APP_NAME/ when that is set, as the web UI does) — deploy.conf
+#   (see deploy.conf.template) and, optionally, a backups/ directory of
+#   GPG-encrypted database backups (*.sql.gpg); the newest is restored, and
+#   without one the game starts with a fresh, empty database.
+#
+#   The branch deployed comes from deploy.conf's GIT_BRANCH; left blank, the
+#   repo's own default branch is detected and used.
+#
+#   --ssh-key=NAME  skip the SSH key prompt, use this key name
+#   --tier=1|2|3    skip the price tier prompt, use this tier. The number
+#                   always refers to the same tier (1=xs/2=s/3=m) regardless
+#                   of region availability — see --list-tiers below.
+#   --region=SLUG   deploy to this region instead of deploy.conf's
+#                   DROPLET_REGION, without editing the tracked config. Also
+#                   applies to --list-tiers, so a caller can check tiers for
+#                   a region before committing to it.
+#   --target=TARGET deploy to digitalocean or holocron instead of deploy.conf's
+#                   TARGET, for this run only — like --region, the tracked
+#                   config is never rewritten. The chosen target's own
+#                   deploy.conf values still apply (HOLOCRON_HOST_PORT is
+#                   required for holocron). delete.sh/redeploy.sh/funnel.sh
+#                   don't take it: they follow deploy.conf's TARGET.
+#   --yes           auto-confirm the fork-sync push prompt
+#   These flags exist so GUI wrappers can drive this script non-interactively;
+#   omit any of them and the matching prompt below still runs as normal.
+#
+#   --list-tiers    print the tiers available in this game's configured
+#                   region (one per line: NUMBER\tSLUG\tAPP_SIZE\tLABEL) and
+#                   exit before touching secrets, backups, or the network
+#                   beyond the availability check itself. Doesn't deploy
+#                   anything — this is the same availability check the
+#                   interactive/--tier paths run below, exposed standalone so
+#                   a GUI can populate a tier dropdown without duplicating
+#                   this logic in another language. NUMBER is stable and is
+#                   exactly what --tier= above expects back.
+#   --list-regions  print the regions offering at least one of these tiers
+#                   (one per line: SLUG\tNAME) and exit, same query-only
+#                   contract as --list-tiers. This is the same list the
+#                   interactive retry prompt below offers when the configured
+#                   region has no tiers available.
+#   --list-ssh-keys print DigitalOcean SSH key names that also exist on this
+#                   machine (matching ~/.ssh/*.pub or ssh-agent) and exit.
+#                   No APP_NAME needed — this is the list the GUI dropdowns
+#                   and the interactive SSH key prompt use, so a key that
+#                   is only on another PC cannot be selected here.
+#
+# Operator secrets come from the environment (game-agnostic):
+#   DEPLOY_SQL_USER      database user to create on the droplet
+#   DEPLOY_SQL_PASSWORD  password for that user
+#   GPG_PASSPHRASE       optional; decrypts the backup non-interactively
+#                        (--batch --passphrase-fd) instead of prompting via
+#                        pinentry. Needed when driven from the GUI, which has
+#                        no TTY for pinentry to use; omit it for normal
+#                        interactive CLI use and gpg prompts as usual.
+#
+# Extra per-game secrets (API keys, etc.) are listed by NAME only in
+# deploy.conf's EXTRA_ENV_VARS. CLI use reads the values from the
+# environment at create time (same as DEPLOY_SQL_*). The GUI writes those
+# values into EXTRA_ENV_YAML_FILE (a 0600 tempfile in the same YAML shape
+# as the SQL envs in templates/spec.yaml) so they don't have to survive a
+# WSL `env KEY=VAL` argv hop — that's how SQL always landed and extra keys
+# sometimes didn't. A leading '+' concatenates ENV_VAR_PREFIX
+# ("+YT_API_KEY" with prefix TRACK_TIMELINE becomes
+# TRACK_TIMELINE_YT_API_KEY); unmarked names are injected as-is. Commas
+# are treated as separators, same as spaces.
 ################################################################################
 
 set -e # exit on any command error
 
-cd "$(dirname "$0")"
+OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-APP_NAME="card-judge"
-DROPLET_NAME="$APP_NAME-database"
+# shellcheck source=lib/common.sh
+source "$OPS_DIR/lib/common.sh"
 
-################################################################################
-# get latest database backup
-
-cd backups
-
-BACKUP_GPG_FILE=$(ls *.gpg | tail -n 1)
-BACKUP_GPG_PATH="$(pwd)/$BACKUP_GPG_FILE"
-if [ ! -f "$BACKUP_GPG_PATH" ]; then
-	echo "File not found: $BACKUP_GPG_PATH"
-	exit 1
-fi
-
-BACKUP_SQL_PATH="${BACKUP_GPG_PATH::-4}"
-rm -f $BACKUP_SQL_PATH
-gpg -d --output $BACKUP_SQL_PATH $BACKUP_GPG_PATH
-
-cd ..
+# shellcheck source=lib/git.sh
+source "$OPS_DIR/lib/git.sh"
 
 ################################################################################
-# check expected files
+# parse args
 
-if [ ! -f "$BACKUP_SQL_PATH" ]; then
-	echo "File not found: $BACKUP_SQL_PATH"
-	exit 1
-fi
-
-SETUP_SCRIPT_PATH="$(pwd)/templates/setup.sh"
-if [ ! -f "$SETUP_SCRIPT_PATH" ]; then
-	echo "File not found: $SETUP_SCRIPT_PATH"
-	exit 1
-fi
-
-APP_SPEC_PATH="$(pwd)/templates/spec.yaml"
-if [ ! -f "$APP_SPEC_PATH" ]; then
-	echo "File not found: $APP_SPEC_PATH"
-	exit 1
-fi
-
-################################################################################
-# check environment variables
-
-if [[ -z "$CARD_JUDGE_SQL_USER" ]]; then
-	echo "Environment variable not found: CARD_JUDGE_SQL_USER"
-	exit 1
-fi
-
-if [[ -z "$CARD_JUDGE_SQL_PASSWORD" ]]; then
-	echo "Environment variable not found: CARD_JUDGE_SQL_PASSWORD"
-	exit 1
-fi
-
-CARD_JUDGE_GIT_UPSTREAM_REPO="GrantFBarnes/card-judge"
-if [[ -z "$CARD_JUDGE_GIT_REPO" ]]; then
-	CARD_JUDGE_GIT_REPO="$CARD_JUDGE_GIT_UPSTREAM_REPO"
-fi
-
-################################################################################
-# sync fork with upstream if needed
-
-if [[ "$CARD_JUDGE_GIT_REPO" != "$CARD_JUDGE_GIT_UPSTREAM_REPO" ]]; then
-	echo "Syncing fork $CARD_JUDGE_GIT_REPO with upstream $CARD_JUDGE_GIT_UPSTREAM_REPO..."
-	# Add upstream remote if it doesn't exist
-	if ! git remote | grep -q upstream; then
-		git remote add upstream https://github.com/$CARD_JUDGE_GIT_UPSTREAM_REPO.git
-	fi
-	git fetch upstream
-	COMMITS_TO_PUSH=$(git log origin/main..upstream/main --oneline)
-	if [[ -z "$COMMITS_TO_PUSH" ]]; then
-		echo "No new commits to push from upstream/main to origin/main. Continuing automatically."
-	else
-		echo "The following commits will be pushed from upstream/main to origin/main:"
-		echo "$COMMITS_TO_PUSH"
-		read -p "Do you want to continue with the push? (y/N): " CONFIRM_PUSH
-		if [[ "$CONFIRM_PUSH" =~ ^[Yy]$ ]]; then
-			git push origin upstream/main:main
-		else
-			echo "Push cancelled by user.  Exiting script."
+SSH_KEY_NAME_FLAG=""
+PRICE_TIER_FLAG=""
+REGION_FLAG=""
+TARGET_FLAG=""
+AUTO_YES=0
+LIST_TIERS=0
+LIST_REGIONS=0
+LIST_SSH_KEYS=0
+APP_NAME_ARG=""
+for arg in "$@"; do
+	case "$arg" in
+		--ssh-key=*) SSH_KEY_NAME_FLAG="${arg#*=}" ;;
+		--tier=*) PRICE_TIER_FLAG="${arg#*=}" ;;
+		--region=*) REGION_FLAG="${arg#*=}" ;;
+		--target=*) TARGET_FLAG="${arg#*=}" ;;
+		--yes) AUTO_YES=1 ;;
+		--list-tiers) LIST_TIERS=1 ;;
+		--list-regions) LIST_REGIONS=1 ;;
+		--list-ssh-keys) LIST_SSH_KEYS=1 ;;
+		-*)
+			echo "Unknown option: $arg"
 			exit 1
-		fi
-	fi
-fi
-
-################################################################################
-# get ssh key
-
-echo "----------------------------------------"
-echo "Which of the following SSH Keys should have access to the database droplet?"
-doctl compute ssh-key list --format=Name --no-header
-read -p "SSH Key Name: " SSH_KEY_NAME
-if [[ -z "$SSH_KEY_NAME" ]]; then
-	echo "SSH Key Name not provided"
-	exit 1
-fi
-
-SSH_KEY_ID=$(doctl compute ssh-key list --format=ID,Name --no-header | grep $SSH_KEY_NAME | cut -d ' ' -f 1)
-if [[ -z "$SSH_KEY_ID" ]]; then
-	echo "SSH Key ID not found"
-	exit 1
-fi
-
-################################################################################
-# get price tier
-
-echo "----------------------------------------"
-echo "Choose price tier to host:"
-echo "1) \$17/month, \$0.02518/hour"
-echo "2) \$48/month, \$0.07155/hour"
-echo "3) \$96/month, \$0.14273/hour"
-read -p "Choice: " PRICE_TIER_CHOICE
-case "$PRICE_TIER_CHOICE" in
-    1)
-        DROPLET_SIZE="s-1vcpu-1gb-amd"
-        APP_SIZE="basic-xs"
-        ;;
-    2)
-        DROPLET_SIZE="s-2vcpu-4gb-amd"
-        APP_SIZE="basic-s"
-        ;;
-    3)
-        DROPLET_SIZE="s-4vcpu-8gb-amd"
-        APP_SIZE="basic-m"
-        ;;
-    *)
-        echo "Invalid price tier choice [1|2|3]"
-        exit 1
-        ;;
-esac
-
-################################################################################
-# create droplet
-
-echo "----------------------------------------"
-echo "Creating Droplet..."
-
-if doctl compute droplet list --format=Name --no-header | grep -q $DROPLET_NAME; then
-	echo "Droplet already exists"
-	exit 1
-fi
-
-sed -i -e 's/REPLACE_CARD_JUDGE_SQL_USER/'"$CARD_JUDGE_SQL_USER"'/g' "$SETUP_SCRIPT_PATH"
-sed -i -e 's/REPLACE_CARD_JUDGE_SQL_PASSWORD/'"$CARD_JUDGE_SQL_PASSWORD"'/g' "$SETUP_SCRIPT_PATH"
-
-DROPLET_IP=$(
-	doctl compute droplet create "$DROPLET_NAME" \
-		--ssh-keys=$SSH_KEY_ID \
-		--region=nyc3 \
-		--image=centos-stream-10-x64 \
-		--size="$DROPLET_SIZE" \
-		--user-data-file="$SETUP_SCRIPT_PATH" \
-		--format=PublicIPv4 \
-		--no-header \
-		--wait
-)
-
-git checkout -- "$SETUP_SCRIPT_PATH"
-
-if [[ -z "$DROPLET_IP" ]]; then
-	sleep 10
-	DROPLET_IP=$(doctl compute droplet list --format=PublicIPv4,Name --no-header | grep $DROPLET_NAME | cut -d ' ' -f 1)
-	if [[ -z "$DROPLET_IP" ]]; then
-		echo "Droplet IP not found"
-		exit 1
-	fi
-fi
-
-DROPLET_ID=$(doctl compute droplet list --format=ID,Name --no-header | grep $DROPLET_NAME | cut -d ' ' -f 1)
-if [[ -z "$DROPLET_ID" ]]; then
-	echo "Droplet ID not found"
-	exit 1
-fi
-
-echo "Droplet Created"
-
-################################################################################
-# finish droplet setup
-
-echo "----------------------------------------"
-echo "Finishing Droplet Setup..."
-
-sleep 1m
-
-DONE_CHECKS_REMAINING=15
-while ! doctl compute droplet get $DROPLET_ID --format=Status --no-header | grep -q "off"; do
-	((DONE_CHECKS_REMAINING--))
-	if [ "$DONE_CHECKS_REMAINING" -eq 0 ]; then
-		echo "Droplet never finished setup, deleting droplet..."
-		doctl compute droplet delete $DROPLET_ID --force
-		echo "Droplet Deleted"
-		exit 1
-	fi
-	echo "Droplet setup not finished yet, waiting 1 minute..."
-	sleep 1m
+			;;
+		*) APP_NAME_ARG="$arg" ;;
+	esac
 done
 
-doctl compute droplet-action power-on $DROPLET_ID --wait > /dev/null
-sleep 15s
-
-echo "Waiting for SSH to become available..."
-SSH_WAIT_REMAINING=20
-until ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no root@"$DROPLET_IP" true; do
-    ((SSH_WAIT_REMAINING--))
-    if [ "$SSH_WAIT_REMAINING" -le 0 ]; then
-        echo "SSH did not become available within expected time."
-        exit 1
-    fi
-    echo "SSH not ready yet, waiting 15 seconds..."
-    sleep 15s
-done
-
-echo "Droplet Finished Setup"
-
-################################################################################
-# restore database from backup
-
-echo "----------------------------------------"
-echo "Restoring Database..."
-
-scp -o StrictHostKeyChecking=no "$BACKUP_SQL_PATH" root@$DROPLET_IP:/root/restore.sql >/dev/null 2>&1
-ssh root@$DROPLET_IP 'mariadb CARD_JUDGE < /root/restore.sql'
-
-echo "Database Restored"
-
-################################################################################
-# create app
-
-echo "----------------------------------------"
-
-if doctl apps list --format=Spec.Name --no-header | grep -q $APP_NAME; then
-	echo "App already exists"
-	exit 1
+# --list-ssh-keys is account+local, not per-game: it must run before the
+# APP_NAME/deploy.conf checks so the GUI can fill the dropdown on startup
+# without a game selected.
+if [ "$LIST_SSH_KEYS" -eq 1 ]; then
+	# shellcheck source=targets/digitalocean.sh
+	source "$OPS_DIR/targets/digitalocean.sh"
+	print_local_do_ssh_keys
+	exit 0
 fi
 
-sed -i -e 's/REPLACE_APP_NAME/'"$APP_NAME"'/g' "$APP_SPEC_PATH"
-sed -i -e 's/REPLACE_CARD_JUDGE_SQL_HOST/'"$DROPLET_IP"'/g' "$APP_SPEC_PATH"
-sed -i -e 's/REPLACE_CARD_JUDGE_SQL_USER/'"$CARD_JUDGE_SQL_USER"'/g' "$APP_SPEC_PATH"
-sed -i -e 's/REPLACE_CARD_JUDGE_SQL_PASSWORD/'"$CARD_JUDGE_SQL_PASSWORD"'/g' "$APP_SPEC_PATH"
-sed -i -e 's/REPLACE_CARD_JUDGE_GIT_REPO/'"${CARD_JUDGE_GIT_REPO//\//\\/}"'/g' "$APP_SPEC_PATH"
-sed -i -e 's/REPLACE_APP_SIZE/'"$APP_SIZE"'/g' "$APP_SPEC_PATH"
+: "${APP_NAME_ARG:?Usage: ./create.sh APP_NAME [--ssh-key=NAME] [--tier=1|2|3] [--region=SLUG] [--target=TARGET] [--yes] [--list-tiers] [--list-regions]}"
+# games/ normally sits beside this script; GAMESHELL_DEPLOY_GAMES_DIR (set by the
+# web UI) moves it, so per-game state can live apart from the install.
+GAMES_DIR="${GAMESHELL_DEPLOY_GAMES_DIR:-$OPS_DIR/games}"
+GAME_CONFIG_DIR="$GAMES_DIR/$APP_NAME_ARG"
 
-APP_URL=$(
-	doctl apps create \
-		--spec="$APP_SPEC_PATH" \
-		--format=DefaultIngress \
-		--no-header \
-		--wait
-)
+################################################################################
+# allowed apps
+#
+# Refuse any app not on the allowed-apps list before anything else happens (before
+# deploy.conf is sourced, which runs it as shell code). See templates/allowlist.sh.
 
-git checkout -- "$APP_SPEC_PATH"
+# shellcheck source=templates/allowlist.sh
+source "$OPS_DIR/templates/allowlist.sh"
+gsd_require_allowed_app "$APP_NAME_ARG"
 
-if [[ -z "$APP_URL" ]]; then
-	sleep 10
-	APP_URL=$(doctl apps list --format=DefaultIngress,Spec.Name --no-header | grep $APP_NAME | cut -d ' ' -f 1)
-	if [[ -z "$APP_URL" ]]; then
-		echo "App URL not found"
+# Both --list-* flags are query-only: they print and exit without deploying,
+# so everything below that exists to protect a real deploy (the staleness
+# checks, secret validation) is skipped for them.
+QUERY_ONLY=0
+if [ "$LIST_TIERS" -eq 1 ] || [ "$LIST_REGIONS" -eq 1 ]; then
+	QUERY_ONLY=1
+fi
+
+################################################################################
+# check for new commits on this checkout's remote (never pulls automatically)
+#
+# This is gameshell-deploy's own git history, not the game's — bug fixes and
+# behavior changes land here too, so a stale checkout can run with outdated
+# logic. Only warns and confirms; never fetches destructively or merges.
+# Skipped for the --list-* query modes: a GUI may call those repeatedly (e.g.
+# every time the operator changes the region) and they don't need a network
+# round-trip and a possible interactive prompt just to answer a question.
+
+if [ "$QUERY_ONLY" -eq 1 ]; then
+	: # skip, see comment above
+else
+	gsd_check_checkout_freshness
+fi
+
+################################################################################
+# load per-game config
+
+gsd_load_config
+
+: "${APP_NAME:?deploy.conf must set APP_NAME}"
+gsd_require_allowed_app "$APP_NAME"
+: "${ENV_VAR_PREFIX:?deploy.conf must set ENV_VAR_PREFIX}"
+: "${DB_NAME:?deploy.conf must set DB_NAME}"
+: "${HTTP_PORT:?deploy.conf must set HTTP_PORT}"
+: "${GIT_REPO:?deploy.conf must set GIT_REPO}"
+
+################################################################################
+# deploy target
+#
+# TARGET in deploy.conf picks where the game runs: "digitalocean" (the default,
+# targets/digitalocean.sh) or "holocron" (the home server, targets/holocron.sh).
+# Each target file defines one function per script, called here; this script only
+# parses its arguments, checks the allowed-apps list and loads deploy.conf.
+
+TARGET="${TARGET:-digitalocean}"
+# --target overrides deploy.conf for this run only, same as --region below: the
+# tracked config is never rewritten, so a one-off deploy elsewhere doesn't
+# silently become the game's permanent target.
+if [[ -n "$TARGET_FLAG" ]]; then
+	TARGET="$TARGET_FLAG"
+fi
+# A game that is recorded as deployed to the other target must be torn down
+# there first, or delete/redeploy would lose track of one of the two copies.
+if [ "$QUERY_ONLY" -eq 0 ]; then
+	RECORDED_TARGET=$(gsd_read_deployment)
+	if [[ -n "$RECORDED_TARGET" && "$RECORDED_TARGET" != "$TARGET" ]]; then
+		echo "$APP_NAME is already deployed to $RECORDED_TARGET (recorded in $GAME_CONFIG_DIR/deployed-to), not $TARGET."
+		echo "Tear it down there first (./delete.sh $APP_NAME_ARG), or delete that file if the record is wrong."
 		exit 1
 	fi
 fi
-
-echo "App URL: $APP_URL"
-
-################################################################################
-
-exit 0
+if [[ "$TARGET" == "holocron" ]]; then
+	# shellcheck source=targets/holocron.sh
+	source "$OPS_DIR/targets/holocron.sh"
+	holocron_create
+elif [[ "$TARGET" == "digitalocean" ]]; then
+	# shellcheck source=targets/digitalocean.sh
+	source "$OPS_DIR/targets/digitalocean.sh"
+	digitalocean_create
+else
+	echo "Unknown TARGET: $TARGET (use digitalocean or holocron; set it in $CONFIG_PATH or pass --target)"
+	exit 1
+fi
