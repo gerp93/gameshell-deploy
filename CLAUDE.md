@@ -73,11 +73,16 @@ encrypts database backups at rest.
 
 `deploy.conf` may set `TARGET=holocron` to run a game on the user's always-on home server (Docker, shared MariaDB container
 from the Holocron repo, Tailscale Funnel for public access) instead of DigitalOcean. `create.sh`/`delete.sh`/`redeploy.sh`
-dispatch to [targets/holocron.sh](targets/holocron.sh) right after loading the config; `funnel.sh` is the only thing that makes a
-game public. Rules that keep it safe and the DigitalOcean path untouched:
+dispatch to the target file right after loading the config: [targets/digitalocean.sh](targets/digitalocean.sh)
+(`digitalocean_create`/`_delete`/`_redeploy`, the default when `TARGET` is unset) or [targets/holocron.sh](targets/holocron.sh)
+(`holocron_create`/`_delete`/`_redeploy`); `funnel.sh` is the only thing that makes a game public. The entry scripts only parse
+arguments, check the allowed-apps list and load `deploy.conf`; everything target-specific lives in the target file. Rules that
+keep it safe:
 
-- Without `TARGET` (or `TARGET=digitalocean`) nothing in `targets/` is read: the DO code below the dispatch block is unchanged.
-  Don't "unify" the two paths.
+- Each target file is self-contained and sourced only for its own target: nothing in `targets/holocron.sh` runs for a
+  DigitalOcean game. Steps both targets and several scripts need go in `lib/`, once; don't copy a step into a target file, and
+  don't merge the targets' own steps just because they look alike (the two paths differ in messages and in what they check, and
+  `tests/` pins both).
 - Same process/config/data split: no game names in `targets/holocron.sh`; per-game values (`HOLOCRON_HOST_PORT`,
   `HOLOCRON_FUNNEL_PORT`, ...) live in `deploy.conf`.
 - The box's ssh address is never written in this repo (`HOLOCRON_SSH_TARGET` or `DEPLOY_TARGET` in
@@ -95,7 +100,8 @@ game public. Rules that keep it safe and the DigitalOcean path untouched:
 ## The process/config/data split (must not blur)
 
 - **Process** (this repo, generic): `create.sh`, `delete.sh`, `redeploy.sh`,
-  `lib/*.sh` (their shared steps, see below), `templates/setup.sh`,
+  `lib/*.sh` (their shared steps, see below), `targets/digitalocean.sh` (the
+  DigitalOcean steps the three run), `templates/setup.sh`,
   `templates/spec.yaml`. Fully generic — **no game
   names, no game-specific values, ever**. If you catch yourself hardcoding a
   game's name, env prefix, or port in these files, that value belongs in
@@ -297,7 +303,7 @@ render and each way they stop. [ci.yml](.github/workflows/ci.yml) runs all of it
 every pull request. Run the script tests after any change to the scripts, and add or
 update a test for the behavior you change. They cannot show how DigitalOcean or the
 Holocron box really respond, so also:
-- Read `create.sh`/`delete.sh` end-to-end after any `sed`/template change
+- Read `targets/digitalocean.sh` (`digitalocean_create`/`_delete`) end-to-end after any `sed`/template change
   — a broken placeholder substitution fails silently (produces a spec with a
   literal `REPLACE_X` in it) rather than erroring. (The tests catch a leftover
   `REPLACE_` token in the rendered spec and setup script.)

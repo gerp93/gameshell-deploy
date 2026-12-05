@@ -100,88 +100,20 @@ gsd_require_allowed_app "$APP_NAME"
 # deploy target
 #
 # TARGET in deploy.conf picks where the game runs: "digitalocean" (the default,
-# everything below) or "holocron" (the home server, see targets/holocron.sh).
-# Left unset, nothing below this block changes.
+# targets/digitalocean.sh) or "holocron" (the home server, targets/holocron.sh).
+# Each target file defines one function per script, called here; this script only
+# parses its arguments, checks the allowed-apps list and loads deploy.conf.
 
 TARGET="${TARGET:-digitalocean}"
 if [[ "$TARGET" == "holocron" ]]; then
 	# shellcheck source=targets/holocron.sh
 	source "$OPS_DIR/targets/holocron.sh"
 	holocron_delete
-elif [[ "$TARGET" != "digitalocean" ]]; then
+elif [[ "$TARGET" == "digitalocean" ]]; then
+	# shellcheck source=targets/digitalocean.sh
+	source "$OPS_DIR/targets/digitalocean.sh"
+	digitalocean_delete
+else
 	echo "Unknown TARGET in $CONFIG_PATH: $TARGET (use digitalocean or holocron)"
 	exit 1
 fi
-
-DROPLET_NAME="$APP_NAME-database"
-BACKUP_DIR="$GAME_CONFIG_DIR/backups"
-SSH_IDENTITY_TEMP=""
-trap '[[ -n "$SSH_IDENTITY_TEMP" ]] && rm -f "$SSH_IDENTITY_TEMP"' EXIT
-
-################################################################################
-# delete droplet
-
-echo "----------------------------------------"
-echo "Deleting Droplet..."
-
-DROPLET_ID=$(doctl compute droplet list --format=ID,Name --no-header | grep "$DROPLET_NAME" | cut -d ' ' -f 1)
-if [[ -z "$DROPLET_ID" ]]; then
-	echo "Droplet ID not found"
-else
-	if [[ -n "$BACKUP_FLAG" ]]; then
-		BACKUP_DB=$( [[ "$BACKUP_FLAG" == "no" ]] && echo "n" || echo "y" )
-		echo "Backup database? $BACKUP_DB (from --backup)"
-	else
-		read -p "Do you want to backup the database? [Y/n]: " BACKUP_DB
-	fi
-	if [[ "$BACKUP_DB" != "n" ]]; then
-		echo "----------------------------------------"
-		gsd_do_resolve_ssh_identity "skip the backup to tear down without SSH"
-
-		echo "----------------------------------------"
-		echo "Backing Up Database..."
-
-		BACKUP_SQL_PATH="$BACKUP_DIR/$(date +%Y%m%d%H%M%S)_backup_${APP_NAME}.sql"
-
-		DROPLET_IP=$(doctl compute droplet list --format=PublicIPv4,Name --no-header | grep "$DROPLET_NAME" | cut -d ' ' -f 1)
-		if [[ -z "$DROPLET_IP" ]]; then
-			echo "Droplet IP not found"
-			exit 1
-		fi
-
-		gsd_do_fetch_dump "$DROPLET_IP" "" "If this droplet was created with an ambiguous/mangled SSH key name, it may have no usable key attached — skip the backup to tear it down."
-
-		gsd_validate_dump "$BACKUP_SQL_PATH"
-
-		BACKUP_GPG_PATH="$BACKUP_SQL_PATH".gpg
-		rm -f "$BACKUP_GPG_PATH"
-		gsd_gpg_encrypt "$BACKUP_GPG_PATH" "$BACKUP_SQL_PATH"
-
-		if [ ! -f "$BACKUP_GPG_PATH" ]; then
-			echo "File not found: $BACKUP_GPG_PATH"
-			exit 1
-		fi
-
-		echo "Database Backed Up"
-	fi
-	doctl compute droplet delete "$DROPLET_ID" --force
-	echo "Droplet Deleted"
-fi
-
-################################################################################
-# delete app
-
-echo "----------------------------------------"
-echo "Deleting App..."
-
-APP_ID=$(doctl apps list --format=ID,Spec.Name --no-header | grep "$APP_NAME" | cut -d ' ' -f 1)
-if [[ -z "$APP_ID" ]]; then
-	echo "App ID not found"
-else
-	doctl apps delete "$APP_ID" --force
-	echo "App Deleted"
-fi
-
-################################################################################
-
-exit 0
