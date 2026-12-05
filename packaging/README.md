@@ -11,7 +11,7 @@ through the reusable `deploy-holocron.yml` in `kvgenius/KVG_Standards`.
 Exactly what the manual update procedure installs, all `root:root`:
 
 - `/opt/holocron/gameshell-deploy/gameshell-deploy-web` (0755), the release binary
-- `create.sh delete.sh redeploy.sh funnel.sh deploy.conf.template targets/ templates/` from the scripts tarball, in the same folder
+- `create.sh delete.sh redeploy.sh funnel.sh deploy.conf.template lib/ targets/ templates/` from the scripts tarball, in the same folder
 
 ## What it deliberately does not touch
 

@@ -152,7 +152,7 @@ func TestScriptsRefuseBeforeDoingAnything(t *testing.T) {
 	}
 	root := shippedDir(t)
 	ops := t.TempDir()
-	for _, f := range []string{"create.sh", "delete.sh", "redeploy.sh", "funnel.sh", "templates/allowlist.sh", "templates/allowed-apps"} {
+	for _, f := range []string{"create.sh", "delete.sh", "redeploy.sh", "funnel.sh", "lib/common.sh", "templates/allowlist.sh", "templates/allowed-apps"} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
 		if err != nil {
 			t.Fatal(err)

@@ -95,7 +95,8 @@ game public. Rules that keep it safe and the DigitalOcean path untouched:
 ## The process/config/data split (must not blur)
 
 - **Process** (this repo, generic): `create.sh`, `delete.sh`, `redeploy.sh`,
-  `templates/setup.sh`, `templates/spec.yaml`. Fully generic — **no game
+  `lib/*.sh` (their shared steps, see below), `templates/setup.sh`,
+  `templates/spec.yaml`. Fully generic — **no game
   names, no game-specific values, ever**. If you catch yourself hardcoding a
   game's name, env prefix, or port in these files, that value belongs in
   `games/APP_NAME/deploy.conf` instead.
@@ -180,6 +181,20 @@ template used to carry `branch: main`, which silently deploys the wrong
 branch for any repo whose default differs. It's also validated against the
 remote before the droplet is created, so a typo fails before there are
 cloud resources to clean up.
+
+## Shared steps (`lib/`)
+
+`lib/common.sh` holds the steps `create.sh`/`delete.sh`/`redeploy.sh` used to
+copy-paste: the check for new commits on this checkout
+(`gsd_check_checkout_freshness`), loading `deploy.conf` (`gsd_load_config`) and
+the two gpg calls (`gsd_gpg_encrypt`/`gsd_gpg_decrypt`, the only place `gpg` is
+called for the DigitalOcean path, so the `GPG_PASSPHRASE` branch below can't be
+skipped). Files in `lib/` are sourced, never run; they define functions and do
+nothing else, and know no game. A new shared step goes there, not into another
+copy. A new folder of scripts must also be added to the lists that package
+them (`auto-release.yml`, `cut-release.yml`, `ci.yml`, `release-web.yml`,
+`packaging/build-deb.sh`, `packaging/test-deb.sh`) and to the sandbox the tests
+copy (`tests/lib.sh`).
 
 ## Bash conventions (match these exactly)
 

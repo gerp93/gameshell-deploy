@@ -31,7 +31,7 @@ jobs:
 
       - name: Syntax-check the scripts
         run: |
-          for f in create.sh delete.sh redeploy.sh funnel.sh targets/*.sh templates/*.sh; do
+          for f in create.sh delete.sh redeploy.sh funnel.sh lib/*.sh targets/*.sh templates/*.sh; do
             bash -n "$f"
           done
 
@@ -71,6 +71,6 @@ jobs:
           for f in packaging/build-deb.sh packaging/test-deb.sh; do bash -n "$f"; done
           sh -n packaging/debian/preinst
           tar -czf /tmp/gameshell-deploy-scripts.tar.gz \
-            create.sh delete.sh redeploy.sh funnel.sh targets templates deploy.conf.template
+            create.sh delete.sh redeploy.sh funnel.sh lib targets templates deploy.conf.template
           packaging/build-deb.sh v0.0.0 /tmp/gameshell-deploy-web-linux-amd64 /tmp/gameshell-deploy-scripts.tar.gz /tmp/deb-out
           packaging/test-deb.sh /tmp/deb-out/gameshell-deploy_0.0.0_amd64.deb v0.0.0

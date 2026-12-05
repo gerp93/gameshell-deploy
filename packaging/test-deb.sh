@@ -61,7 +61,7 @@ sudo dpkg -i "$DEB"
 for f in create.sh delete.sh redeploy.sh funnel.sh; do
   [ "$(stat -c '%U:%G %a' "$D/$f")" = "root:root 755" ] || fail "$f is not root:root 0755"
 done
-[ -f "$D/deploy.conf.template" ] && [ -d "$D/targets" ] && [ -d "$D/templates" ] || fail "scripts, targets or templates missing"
+[ -f "$D/deploy.conf.template" ] && [ -d "$D/lib" ] && [ -d "$D/targets" ] && [ -d "$D/templates" ] || fail "scripts, lib, targets or templates missing"
 OUT="$("$D/gameshell-deploy-web" -version)"
 case "$OUT" in *"$VER"*) ;; *) fail "installed binary reports '$OUT', expected $VER" ;; esac
 box_files_untouched "install"
