@@ -268,7 +268,8 @@ export interface CreateRequest {
   // for this deploy only.
   region: string;
   // Empty means "use deploy.conf's TARGET"; "digitalocean" or "holocron"
-  // overrides it for this deploy only (never written back to deploy.conf).
+  // overrides it for this deploy. create.sh never writes it back; the Deploy
+  // panel saves it to deploy.conf itself once the deploy succeeds.
   target: string;
   autoYes: boolean;
   sqlUser: string;
