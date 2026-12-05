@@ -807,20 +807,32 @@ echo "Droplet Created"
 #
 # Arithmetic: `((n--))` when n hits 0 is a failing command under `set -e`
 # and aborted the timeout path instead of deleting the droplet. Use $(( )).
+#
+# setup.sh runs as cloud-init user-data, so its output (dnf, mariadb) lands in
+# /var/log/cloud-init-output.log. A timeout used to delete the droplet and take
+# the only evidence with it, leaving "never finished setup" with no cause. Each
+# wait now shows the log's last line, and the timeout prints its tail before
+# deleting. Both are best-effort (`|| true`): they never change the outcome.
 
 echo "----------------------------------------"
 echo "Finishing Droplet Setup..."
 
+SETUP_LOG_PATH=/var/log/cloud-init-output.log
 SETUP_CHECKS_REMAINING=40
 until ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no root@"$DROPLET_IP" "test -f /root/.gameshell-setup-complete"; do
 	SETUP_CHECKS_REMAINING=$((SETUP_CHECKS_REMAINING - 1))
 	if [ "$SETUP_CHECKS_REMAINING" -le 0 ]; then
-		echo "Droplet never finished setup, deleting droplet..."
+		echo "Droplet never finished setup. Last output of its setup log ($SETUP_LOG_PATH):"
+		ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no root@"$DROPLET_IP" \
+			"cloud-init status 2>&1; tail -n 60 $SETUP_LOG_PATH 2>&1" || echo "(could not read the setup log over ssh)"
+		echo "Deleting droplet..."
 		doctl compute droplet delete "$DROPLET_ID" --force
 		echo "Droplet Deleted"
 		exit 1
 	fi
-	echo "Droplet setup not finished yet, waiting 15 seconds..."
+	SETUP_LAST_LINE=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no root@"$DROPLET_IP" \
+		"tail -c 300 $SETUP_LOG_PATH 2>/dev/null | tr '\r' '\n' | tail -n 1" 2>/dev/null || true)
+	echo "Droplet setup not finished yet, waiting 15 seconds... ${SETUP_LAST_LINE:+(setup log: $SETUP_LAST_LINE)}"
 	sleep 15s
 done
 
